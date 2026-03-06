@@ -9,11 +9,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Basic stubborn link implementation that resends messages a fixed number
- * of times with a fixed delay.
- *
- * This is intentionally simple; more advanced logic (e.g., stopping on ACKs)
- * can be added later.
+ * Basic stubborn link on top of Fair Loss (L02: Stubborn Links using FLL).
+ * SL1 Stubborn delivery, SL2 No creation; resends to improve delivery.
  */
 public class BasicStubbornLink implements StubbornLink, FairLossLink.Listener {
 

@@ -6,12 +6,15 @@ C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\client\Cli
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\config\NodeInfo.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\config\SystemConfig.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\consensus\hotstuff\Block.java
+C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\consensus\hotstuff\ConsensusWire.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\consensus\hotstuff\HotStuffNode.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\consensus\hotstuff\LeaderElection.java
+C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\consensus\hotstuff\Phase.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\consensus\hotstuff\Proposal.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\consensus\hotstuff\QuorumCertificate.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\consensus\hotstuff\Vote.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\crypto\CryptoProvider.java
+C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\crypto\JavaCryptoProvider.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\failure\FailureDetector.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\Main.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\authenticated\AuthenticatedPerfectLink.java

@@ -3,10 +3,8 @@ package depchain.client;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Client-side library API (Step 6).
- *
- * Provides a simple interface <append, string> that applications use to
- * submit requests to the service and wait for confirmation.
+ * Client library (project_details): translates application calls into requests to the service.
+ * Interface &lt;append, string&gt;; gap to BFT Init/Propose/Decide is a design decision.
  */
 public interface ClientLibrary {
 

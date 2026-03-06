@@ -1,7 +1,11 @@
 package depchain.config;
 
 import java.net.InetSocketAddress;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -10,10 +14,8 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Holds static membership and cryptographic configuration for DepChain.
- *
- * In stage 1 this can be initialized from a static source (e.g., file or constants).
- * Loading from external configuration (files, CLI arguments, etc.) can be added later.
+ * Static membership and PKI for DepChain (project_details, L02).
+ * Membership and keys are well-known before start; N>3f for Byzantine quorums (L03/L04).
  */
 public class SystemConfig {
 
@@ -94,6 +96,34 @@ public class SystemConfig {
         int f = (n - 1) / 3;
         // localId = 0 for demo; localPrivateKey is null until crypto is wired.
         return new SystemConfig(n, f, nodes, 0, null);
+    }
+
+    /**
+     * Creates one SystemConfig per node with generated RSA keypairs, for local demos/tests.
+     * Each config has the same membership and addresses; localId and keys differ per config.
+     */
+    public static List<SystemConfig> createDemoConfigsWithKeys(int nodeCount, int basePort) {
+        try {
+            KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
+            gen.initialize(2048);
+            List<NodeInfo> members = new ArrayList<>();
+            KeyPair[] keyPairs = new KeyPair[nodeCount];
+            for (int id = 0; id < nodeCount; id++) {
+                keyPairs[id] = gen.generateKeyPair();
+                members.add(new NodeInfo(id,
+                        new InetSocketAddress("127.0.0.1", basePort + id),
+                        keyPairs[id].getPublic()));
+            }
+            int n = nodeCount;
+            int f = (n - 1) / 3;
+            List<SystemConfig> configs = new ArrayList<>();
+            for (int localId = 0; localId < nodeCount; localId++) {
+                configs.add(new SystemConfig(n, f, members, localId, keyPairs[localId].getPrivate()));
+            }
+            return configs;
+        } catch (NoSuchAlgorithmException e) {
+            throw new RuntimeException("RSA not available", e);
+        }
     }
 }
 

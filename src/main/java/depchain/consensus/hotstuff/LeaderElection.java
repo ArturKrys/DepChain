@@ -1,13 +1,28 @@
 package depchain.consensus.hotstuff;
 
+import depchain.config.NodeInfo;
+
+import java.util.List;
+
 /**
- * Placeholder for leader election / rotation logic in Basic HotStuff.
- *
- * A simple implementation might choose leaders in round-robin order
- * based on the round number and static membership list.
+ * Round-robin leader election (L02: rotating Byzantine leader election).
+ * Leader at round r is process with rank r mod N; matches project_details and HotStuff Algorithm 2.
  */
 public class LeaderElection {
 
-    // TODO: add APIs like getLeaderForRound(int round).
-}
+    private final List<NodeInfo> members;
+    private final int n;
 
+    public LeaderElection(List<NodeInfo> members) {
+        this.members = List.copyOf(members);
+        this.n = members.size();
+    }
+
+    public int getLeaderIdForView(int viewNumber) {
+        return members.get(Math.floorMod(viewNumber, n)).getId();
+    }
+
+    public boolean isLeader(int viewNumber, int nodeId) {
+        return getLeaderIdForView(viewNumber) == nodeId;
+    }
+}

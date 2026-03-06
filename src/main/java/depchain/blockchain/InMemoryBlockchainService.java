@@ -3,19 +3,27 @@ package depchain.blockchain;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
- * Minimal in-memory implementation for stage 1.
- *
- * Real consistency and ordering are delegated to the consensus layer.
+ * Minimal in-memory implementation for stage 1 (project_details).
+ * Keeps an array of append-only strings; onDecide upcall from consensus (Decide primitive).
  */
 public class InMemoryBlockchainService implements BlockchainService {
 
     private final List<String> log = new ArrayList<>();
+    private volatile Consumer<String> proposer;
+
+    /** Set by NodeServer: called when a value should be proposed to consensus. */
+    public void setProposer(Consumer<String> proposer) {
+        this.proposer = proposer;
+    }
 
     @Override
     public synchronized void append(String value) {
-        // TODO: translate this request into a Propose at the consensus layer.
+        if (proposer != null) {
+            proposer.accept(value);
+        }
     }
 
     @Override

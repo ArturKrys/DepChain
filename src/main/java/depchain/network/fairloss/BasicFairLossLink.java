@@ -11,13 +11,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Basic implementation of a fair-loss link on top of UDP.
- *
- * Responsibilities:
- * - send messages via {@link UdpClient} to the destination address;
- * - receive datagrams via {@link UdpServer} and map addresses back to {@link NodeInfo}.
- *
- * This class does not provide any reliability or authentication guarantees.
+ * Basic implementation of a fair-loss link on top of UDP (L02: Fair Loss Links).
+ * FLL1 Fair-loss, FLL2 Finite duplication, FLL3 No creation.
+ * project_details: basic communication using UDP; build abstractions on top.
  */
 public class BasicFairLossLink implements FairLossLink {
 

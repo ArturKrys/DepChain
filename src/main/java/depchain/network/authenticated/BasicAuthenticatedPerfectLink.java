@@ -18,12 +18,9 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Basic implementation of Authenticated Perfect Links built on top of a
- * {@link StubbornLink} and {@link CryptoProvider}.
- *
- * Security properties depend on the correct implementation and configuration
- * of {@link CryptoProvider} and {@link SystemConfig}. This class focuses on
- * wiring and message format.
+ * Authenticated Perfect Links (L02: APL using Stubborn Links).
+ * APL1 Reliable delivery, APL2 No duplication, APL3 Authenticity.
+ * Uses delivered set for no duplication and CryptoProvider for authenticate/verify.
  */
 public class BasicAuthenticatedPerfectLink implements AuthenticatedPerfectLink, StubbornLink.Listener {
 
