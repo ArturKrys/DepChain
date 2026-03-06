@@ -36,7 +36,17 @@ A estrutura do projeto está **alinhada** com o `project_details.md`:
 - **Blockchain**  
   - `BlockchainService` e `InMemoryBlockchainService` com `append()`, `onDecide()` e `getAll()`; `onDecide()` já adiciona ao log.
 
-- **Crypto (Step 3):** `JavaCryptoProvider` (RSA) para a APL; interfaces `CryptoProvider` e `FailureDetector` para Steps 4–5.
+- **Step 4 – Deteção de falhas (crash)**  
+  - `FailureDetector` com `isSuspected`, `getSuspected`, `addListener` (L02: indicação &lt;crash, p&gt;).  
+  - `SimpleTimeoutFailureDetector`: heartbeats periódicos + timeout → suspeitar nó (project_details: "simple timeout-based failure detector is sufficient").  
+  - `AplMultiplexer`: primeiro byte no wire 0=consenso, 1=heartbeat; permite enviar heartbeats sem misturar com consenso.  
+  - Integração: quando o líder é suspeito, `HotStuffNode.advanceView()` avança para a view seguinte (novo líder).
+
+- **Step 5 – Processos bizantinos**  
+  - **Propostas:** o líder assina `block.toBytes()`; réplicas verificam com a chave pública do líder antes de aceitar.  
+  - **Votos:** cada réplica assina o voto; o líder verifica a assinatura e só conta votos válidos.  
+  - **QC:** o certificado inclui o mapa (voterId → assinatura); quem recebe um QC verifica que há pelo menos 2f+1 assinaturas válidas (impede líder bizantino de forjar QC).  
+  - `CryptoProvider` (Java Crypto) usado na APL e no consenso; `JavaCryptoProvider` (RSA) já integrado.
 
 - **Servidor e cliente (esqueleto)**  
   - `NodeServer` faz a ponte entre `HotStuffNode` e `BlockchainService`; `ClientApp` é um placeholder que deve usar `ClientLibrary`.
@@ -59,13 +69,11 @@ A estrutura do projeto está **alinhada** com o `project_details.md`:
 1. ~~**Step 3 – HotStuff sem tolerância a faltas**~~ **Feito.**  
    - HotStuff Algorithm 2 com três fases, quórum 2f+1, líder view mod N, high QC na proposta.
 
-2. **Step 4 – Deteção de falhas (crash)**  
-   - Implementar uma instância concreta de `FailureDetector` (ex.: baseada em timeouts/heartbeats).  
-   - Integrar no arranque e na lógica do nó (ex.: em `NodeServer` / `HotStuffNode`).
+2. ~~**Step 4 – Deteção de falhas (crash)**~~ **Feito.**  
+   - `SimpleTimeoutFailureDetector` (heartbeats + timeout); quando líder é suspeito, avançar view.
 
-3. **Step 5 – Processos bizantinos**  
-   - Implementar `CryptoProvider` com Java Crypto API (e opcionalmente assinaturas de limiar, e.g. [weavechain/threshold-sig](https://github.com/weavechain/threshold-sig)).  
-   - Garantir que o consenso e a rede usam assinaturas e verificação para tolerar nós bizantinos.
+3. ~~**Step 5 – Processos bizantinos**~~ **Feito.**  
+   - Propostas e votos assinados; QC com assinaturas verificáveis; líder bizantino não consegue forjar QC.
 
 4. **Step 6 – Biblioteca de cliente e fluxo completo**  
    - Implementar uma classe que implemente `ClientLibrary` e comunique com os membros da blockchain (ex.: enviar pedidos de append e esperar confirmação).  
@@ -81,6 +89,61 @@ A estrutura do projeto está **alinhada** com o `project_details.md`:
 6. **Entrega**  
    - README com instruções para correr demos/testes.  
    - Relatório (até 5 páginas, formato LNCS) com justificação do desenho, ameaças e mecanismos de protecção.
+
+---
+
+## Guidance para Step 6 – Cliente (biblioteca e fluxo completo)
+
+Texto para quem for implementar a parte do cliente. O enunciado pede um cliente que submete pedidos &lt;append, string&gt; e espera uma resposta a confirmar se e quando o pedido foi executado.
+
+### 1. Implementação da `ClientLibrary`
+
+A interface já existe em `client/ClientLibrary.java`: `CompletableFuture<Void> append(String value)`. Falta **uma classe que a implemente** e que:
+
+- **Comunique com os membros da blockchain**  
+  O cliente corre noutra máquina/processo, por isso tem de enviar pedidos pela rede para os nós. Isso implica:
+  - conhecer os endereços de (alguns) membros — via config ou argumentos (ex.: lista de host:port);
+  - abrir ligação (ex.: UDP, reutilizando `UdpEndpoint` ou uma camada simples) para esses nós;
+  - serializar o pedido “append &lt;string&gt;” e enviá-lo.
+
+- **Preencha o “gap” cliente ↔ BFT**  
+  O enunciado deixa como decisão de desenho como é que um pedido de cliente vira uma proposta BFT. Opções típicas:
+  - **Enviar a um único nó (ex.: líder ou um “proxy”):** esse nó recebe o pedido e chama `blockchainService.append(value)` (que já está ligado a `hotStuffNode.propose(value)`). O cliente espera uma resposta desse nó.
+  - **Enviar a todos os nós (ou a um quórum):** qualquer nó que receba pode fazer o propose; o cliente espera uma resposta de “decidido” (ex.: de um nó, ou após f+1 respostas).
+
+- **Resposta ao cliente**  
+  O enunciado pede que o cliente **espere uma resposta que confirme se e quando o pedido foi executado**. Por isso a implementação deve:
+  - fazer o append de forma assíncrona (como na interface);
+  - **completar o `CompletableFuture`** quando houver confirmação (ex.: mensagem “decidido para este pedido”) ou em caso de timeout/erro.
+
+Ou seja: uma classe que implemente `ClientLibrary`, fale com os nós por rede, envie o pedido de append e complete o `Future` quando o serviço confirmar (ou falhar).
+
+### 2. Lado servidor (nós) – handler do pedido do cliente
+
+Do lado dos nós, **`append` já está ligado ao Propose**: `InMemoryBlockchainService.append()` chama o `proposer` configurado com `hotStuffNode::propose`. O que falta é **um canal e um protocolo** para o cliente falar com os nós:
+
+- **Formato de mensagem:** definir um formato (ex.: tipo “client request” + string a append + id do pedido) para os nós receberem pedidos de clientes (num porto ou canal separado do consenso, ou multiplexado com um tipo de mensagem distinto).
+- **Handler no nó:** quando um nó recebe uma mensagem de “pedido de append” do cliente, deve chamar `blockchainService.append(value)`.
+- **Resposta “decidido”:** quando o consenso faz Decide (upcall `onDecide`), o nó precisa de notificar o cliente (ex.: enviar uma mensagem “decidido” com o id do pedido ou o valor). Isto pode exigir associar pedidos em curso a um id e, no upcall, enviar a resposta ao cliente que fez esse pedido (e completar o lado do cliente se for uma biblioteca embebida, ou enviar pela rede).
+
+Ou seja: no nó, um handler que receba “pedido de append”, chame `blockchainService.append(value)` e, quando o valor for decidido, envie uma resposta ao cliente.
+
+### 3. Completar a `ClientApp`
+
+- **Parsing de argumentos:** por exemplo endereços dos nós (host:port), string a fazer append, eventualmente número de pedidos.
+- **Instanciar a implementação concreta de `ClientLibrary`** (com essa config).
+- **Chamar `clientLibrary.append(string)`** (e opcionalmente `future.get()` ou callbacks para imprimir “sucesso” / “falha”).
+
+### 4. Resumo do fluxo
+
+1. **Cliente** chama `clientLibrary.append("foo")`.
+2. A implementação de **ClientLibrary** envia uma mensagem “append foo” (e.g. com id de pedido) para o(s) nó(s).
+3. **Nó** recebe a mensagem, chama `blockchainService.append("foo")` → isso dispara `hotStuffNode.propose("foo")`.
+4. Consenso corre (HotStuff); quando há **Decide**, o nó (ou vários) recebe o upcall `onDecide("foo")`.
+5. O **nó** envia uma resposta ao cliente (ex.: “decidido, pedido X”).
+6. A **ClientLibrary** recebe a resposta e completa o `CompletableFuture` associado a esse pedido.
+
+Ficheiros relevantes: `client/ClientLibrary.java` (interface), `client/ClientApp.java` (main do cliente), `blockchain/InMemoryBlockchainService.java` (já tem `setProposer` e `append` que chama o proposer), `server/NodeServer.java` (onde o serviço e o consenso estão ligados).
 
 ---
 
@@ -105,6 +168,8 @@ src/main/java/depchain/
     fairloss/           – FairLossLink, BasicFairLossLink
     stubborn/           – StubbornLink, BasicStubbornLink
     authenticated/      – AuthenticatedPerfectLink, BasicAuthenticatedPerfectLink
+    AplMultiplexer      – 0=consensus, 1=heartbeat; ConsensusNetwork
+  failure/              – FailureDetector, SimpleTimeoutFailureDetector
   consensus/hotstuff/   – HotStuffNode, Block, Proposal, Vote, QuorumCertificate, LeaderElection
   broadcast/            – QuorumTracker
   failure/              – FailureDetector (interface)

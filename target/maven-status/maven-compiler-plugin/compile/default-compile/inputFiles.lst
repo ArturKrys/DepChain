@@ -16,9 +16,12 @@ C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\consensus\
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\crypto\CryptoProvider.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\crypto\JavaCryptoProvider.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\failure\FailureDetector.java
+C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\failure\SimpleTimeoutFailureDetector.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\Main.java
+C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\AplMultiplexer.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\authenticated\AuthenticatedPerfectLink.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\authenticated\BasicAuthenticatedPerfectLink.java
+C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\ConsensusNetwork.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\fairloss\BasicFairLossLink.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\fairloss\FairLossLink.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\stubborn\BasicStubbornLink.java

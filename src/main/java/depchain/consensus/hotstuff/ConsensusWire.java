@@ -18,7 +18,7 @@ public final class ConsensusWire {
 
     private ConsensusWire() {}
 
-    public static byte[] encodeProposal(Block block, QuorumCertificate highQc) throws IOException {
+    public static byte[] encodeProposal(Block block, QuorumCertificate highQc, byte[] leaderSignature) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(baos)) {
             out.writeByte(TYPE_PROPOSAL);
@@ -33,17 +33,25 @@ public final class ConsensusWire {
             } else {
                 out.writeBoolean(false);
             }
+            out.writeInt(leaderSignature != null ? leaderSignature.length : 0);
+            if (leaderSignature != null && leaderSignature.length > 0) {
+                out.write(leaderSignature);
+            }
         }
         return baos.toByteArray();
     }
 
-    public static byte[] encodeVote(Vote vote) throws IOException {
+    public static byte[] encodeVote(Vote vote, byte[] signature) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(baos)) {
             out.writeByte(TYPE_VOTE);
             byte[] voteBytes = vote.toBytes();
             out.writeInt(voteBytes.length);
             out.write(voteBytes);
+            out.writeInt(signature != null ? signature.length : 0);
+            if (signature != null && signature.length > 0) {
+                out.write(signature);
+            }
         }
         return baos.toByteArray();
     }
@@ -81,14 +89,18 @@ public final class ConsensusWire {
                         in.readFully(qcBytes);
                         highQc = QuorumCertificate.fromBytes(qcBytes);
                     }
-                    return new Message(block, highQc, null, null);
+                    int sigLen = in.readInt();
+                    byte[] proposalSignature = sigLen > 0 ? readBytes(in, sigLen) : null;
+                    return new Message(block, highQc, null, null, proposalSignature, null);
                 }
                 case TYPE_VOTE: {
                     int voteLen = in.readInt();
                     byte[] voteBytes = new byte[voteLen];
                     in.readFully(voteBytes);
                     Vote vote = Vote.fromBytes(voteBytes);
-                    return new Message(null, null, vote, null);
+                    int sigLen = in.readInt();
+                    byte[] voteSignature = sigLen > 0 ? readBytes(in, sigLen) : null;
+                    return new Message(null, null, vote, null, null, voteSignature);
                 }
                 case TYPE_PREPARE_QC:
                 case TYPE_PRECOMMIT_QC:
@@ -97,12 +109,18 @@ public final class ConsensusWire {
                     byte[] qcBytes = new byte[qcLen];
                     in.readFully(qcBytes);
                     QuorumCertificate qc = QuorumCertificate.fromBytes(qcBytes);
-                    return new Message(null, null, null, qc);
+                    return new Message(null, null, null, qc, null, null);
                 }
                 default:
                     throw new IOException("Unknown message type: " + type);
             }
         }
+    }
+
+    private static byte[] readBytes(DataInputStream in, int len) throws IOException {
+        byte[] b = new byte[len];
+        in.readFully(b);
+        return b;
     }
 
     /** Decoded consensus message: at most one of block/proposal, vote, or qc is non-null. */
@@ -111,12 +129,17 @@ public final class ConsensusWire {
         public final QuorumCertificate highQc;
         public final Vote vote;
         public final QuorumCertificate qc;
+        public final byte[] proposalSignature;
+        public final byte[] voteSignature;
 
-        Message(Block block, QuorumCertificate highQc, Vote vote, QuorumCertificate qc) {
+        Message(Block block, QuorumCertificate highQc, Vote vote, QuorumCertificate qc,
+                byte[] proposalSignature, byte[] voteSignature) {
             this.block = block;
             this.highQc = highQc;
             this.vote = vote;
             this.qc = qc;
+            this.proposalSignature = proposalSignature;
+            this.voteSignature = voteSignature;
         }
     }
 }

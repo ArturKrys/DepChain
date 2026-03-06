@@ -4,17 +4,15 @@ import java.security.PrivateKey;
 import java.security.PublicKey;
 
 /**
- * Structural placeholder for cryptographic operations (Step 5).
+ * Cryptographic operations for APL and consensus (Step 5).
  *
- * Must be backed by Java Crypto APIs, and optionally a threshold signature
- * implementation, but no concrete logic is provided here.
+ * Used to sign/verify proposals (block by leader), votes (by each replica), and to
+ * verify QCs (2f+1 valid vote signatures). Threshold signatures for compact QCs are optional.
  */
 public interface CryptoProvider {
 
     byte[] sign(byte[] data, PrivateKey privateKey);
 
     boolean verify(byte[] data, byte[] signature, PublicKey publicKey);
-
-    // TODO: extend with threshold signature primitives if/when needed.
 }
 

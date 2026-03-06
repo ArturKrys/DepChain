@@ -2,6 +2,7 @@ depchain\broadcast\QuorumTracker.class
 depchain\client\ClientApp.class
 depchain\network\authenticated\AuthenticatedPerfectLink$Listener.class
 depchain\config\NodeInfo.class
+depchain\network\ConsensusNetwork.class
 depchain\network\udp\UdpEndpoint$Listener.class
 depchain\client\ClientLibrary.class
 depchain\network\stubborn\StubbornLink.class
@@ -19,7 +20,10 @@ depchain\network\fairloss\BasicFairLossLink.class
 depchain\consensus\hotstuff\ConsensusWire.class
 depchain\network\udp\UdpServer.class
 depchain\network\fairloss\FairLossLink.class
+depchain\failure\SimpleTimeoutFailureDetector.class
 depchain\network\udp\UdpEndpoint.class
+depchain\network\AplMultiplexer$HeartbeatReceiver.class
+depchain\network\AplMultiplexer.class
 depchain\blockchain\BlockchainService.class
 depchain\network\UdpLink.class
 depchain\failure\FailureDetector.class
@@ -35,5 +39,6 @@ depchain\crypto\CryptoProvider.class
 depchain\network\authenticated\BasicAuthenticatedPerfectLink.class
 depchain\consensus\hotstuff\HotStuffNode.class
 depchain\consensus\hotstuff\ConsensusWire$Message.class
+depchain\failure\FailureDetector$Listener.class
 depchain\consensus\hotstuff\LeaderElection.class
 depchain\config\SystemConfig.class
