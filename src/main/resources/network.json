@@ -1,0 +1,34 @@
+{
+  "N": 4,
+  "f": 1,
+  "nodes": [
+    {
+      "id": 0,
+      "host": "127.0.0.1",
+      "port": 5000,
+      "publicKeyPath": "keys/server/server_0.pub",
+      "privateKeyPath": "keys/server/server_0.priv"
+    },
+    {
+      "id": 1,
+      "host": "127.0.0.1",
+      "port": 5001,
+      "publicKeyPath": "keys/server/server_1.pub",
+      "privateKeyPath": "keys/server/server_1.priv"
+    },
+    {
+      "id": 2,
+      "host": "127.0.0.1",
+      "port": 5002,
+      "publicKeyPath": "keys/server/server_2.pub",
+      "privateKeyPath": "keys/server/server_2.priv"
+    },
+    {
+      "id": 3,
+      "host": "127.0.0.1",
+      "port": 5003,
+      "publicKeyPath": "keys/server/server_3.pub",
+      "privateKeyPath": "keys/server/server_3.priv"
+    }
+  ]
+}

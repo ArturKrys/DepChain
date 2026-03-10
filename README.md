@@ -1,5 +1,24 @@
 # DepChain – Etapa 1 (Sistemas de Elevada Confiabilidade)
 
+## How to run
+
+```sh
+./scripts/generate_all.sh
+mvn clean install
+```
+
+### How to run server
+
+```
+mvn compile exec:java -Dexec.args="server 0 --debug"
+```
+
+### How to run client
+
+```
+mvn compile exec:java -Dexec.args="client"
+```
+
 Este repositório contém o projeto DepChain (Stage 1), alinhado com o enunciado em `project_details.md`. A estrutura está organizada em camadas (config, rede, consenso, falhas, criptografia, blockchain, cliente) e parte da pilha de rede e dos esqueletos de consenso e serviço já estão no lugar.
 
 ---
