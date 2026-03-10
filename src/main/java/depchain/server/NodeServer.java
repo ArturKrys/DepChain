@@ -31,10 +31,12 @@ public class NodeServer {
     private HotStuffNode hotStuffNode;
     private BasicFairLossLink fairLossLink;
     private FailureDetector failureDetector;
+    private final int test;
 
-    public NodeServer(SystemConfig config, CryptoProvider cryptoProvider) {
+    public NodeServer(SystemConfig config, CryptoProvider cryptoProvider, int test) {
         this.config = config;
         this.cryptoProvider = cryptoProvider;
+        this.test = test;
     }
 
     public void start() throws SocketException {
@@ -62,7 +64,7 @@ public class NodeServer {
         SimpleTimeoutFailureDetector fd = new SimpleTimeoutFailureDetector(config, multiplexer, FD_HEARTBEAT_MS, FD_TIMEOUT_MS);
         failureDetector = fd;
         hotStuffNode = new HotStuffNode(config, multiplexer, cryptoProvider,
-                v -> service.onDecide(v != null ? v.toString() : ""), fd);
+                v -> service.onDecide(v != null ? v.toString() : ""), fd, test);
         nodeRef.set(hotStuffNode);
         multiplexer.setConsensusListener(hotStuffNode);
         multiplexer.setHeartbeatReceiver(fd);

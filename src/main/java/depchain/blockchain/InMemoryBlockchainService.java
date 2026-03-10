@@ -29,6 +29,9 @@ public class InMemoryBlockchainService implements BlockchainService {
     @Override
     public synchronized void onDecide(String decidedValue) {
         log.add(decidedValue);
+        String s = new String("[DEBUG - onDecide] Blockchain: ");
+        for (String l : log) s += l + " ";
+        System.out.println(s);
     }
 
     @Override

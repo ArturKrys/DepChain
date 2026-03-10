@@ -1,6 +1,10 @@
 package depchain.crypto;
 
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.security.*;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 
 /**
@@ -45,5 +49,31 @@ public class JavaCryptoProvider implements CryptoProvider {
         } catch (NoSuchAlgorithmException e) {
             throw new RuntimeException("RSA not available", e);
         }
+    }
+
+    public static byte[] readFile(String path) throws IOException {
+        FileInputStream fis = new FileInputStream(path);
+        byte[] content = new byte[fis.available()];
+        fis.read(content);
+        fis.close();
+        return content;
+    }
+    
+    public static PublicKey readPublicKey(String keyFile) throws Exception {
+        String key = new String(readFile(keyFile));
+        String pem = key.replace("-----BEGIN PUBLIC KEY-----", "").replaceAll(System.lineSeparator(), "").replace("-----END PUBLIC KEY-----", "");
+        byte[] encoded = Base64.getDecoder().decode(pem);
+        X509EncodedKeySpec pubSpec = new X509EncodedKeySpec(encoded);
+        KeyFactory keyFactory = KeyFactory.getInstance("RSA");
+        return keyFactory.generatePublic(pubSpec);
+    }
+
+    public static PrivateKey readPrivateKey(String keyFile) throws Exception {
+        String key = new String(readFile(keyFile));
+        String pem = key.replace("-----BEGIN PRIVATE KEY-----", "").replaceAll(System.lineSeparator(), "").replace("-----END PRIVATE KEY-----", "");
+        byte[] encoded = Base64.getDecoder().decode(pem);
+        KeyFactory keyFactory = KeyFactory.getInstance("RSA");
+        PKCS8EncodedKeySpec keySpec = new PKCS8EncodedKeySpec(encoded);
+        return keyFactory.generatePrivate(keySpec);
     }
 }
