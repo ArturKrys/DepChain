@@ -1,190 +1,163 @@
-# DepChain – Etapa 1 (Sistemas de Elevada Confiabilidade)
+# DepChain – Stage 1 (Dependable Systems)
 
-Este repositório contém o projeto DepChain (Stage 1), alinhado com o enunciado em `project_details.md`. A estrutura está organizada em camadas (config, rede, consenso, falhas, criptografia, blockchain, cliente) e parte da pilha de rede e dos esqueletos de consenso e serviço já estão no lugar.
-
----
-
-## Alinhamento com o enunciado
-
-A estrutura do projeto está **alinhada** com o `project_details.md`:
-
-- **Membros estáticos**: configuração de membros e endereços em `config` (`SystemConfig`, `NodeInfo`).
-- **Rede em UDP**: comunicação base em UDP (`network/udp`), sem TLS; em cima estão as abstrações de ligação.
-- **Abstrações em camadas**: Fair Loss → Stubborn → Authenticated Perfect Link (L02: FLL, SL, APL sobre SL).
-- **Consenso Basic HotStuff**: pacote `consensus/hotstuff` com `HotStuffNode` (Init, Propose, onDecide), mais estruturas de apoio (Block, Proposal, Vote, QuorumCertificate, LeaderElection).
-- **Serviço de blockchain**: interface `BlockchainService` e implementação em memória com lista append-only (`InMemoryBlockchainService`).
-- **Cliente**: interface `ClientLibrary` com `<append, string>` e aplicação de exemplo `ClientApp`.
-- **Testes**: JUnit para camadas e componentes; lugar reservado para simulador de rede e comportamento bizantino (`simulator`).
+DepChain project (Stage 1). Java (Maven) implementation with layers: config, network, consensus, failure detection, crypto, blockchain, and client.
 
 ---
 
-## O que já está feito
+## Prerequisites
 
-- **Step 2 – Authenticated Perfect Links**  
-  - Implementação de **Fair Loss Link** sobre UDP (`BasicFairLossLink`, `UdpEndpoint`).  
-  - **Stubborn Link** (`BasicStubbornLink`) com reenvios configuráveis.  
-  - **Authenticated Perfect Link** (`BasicAuthenticatedPerfectLink`) com numeração de sequência, supressão de duplicados e assinaturas via `CryptoProvider`.
-
-- **Configuração**  
-  - `SystemConfig`: membros estáticos, `n`, `f`, nó local, chave privada local.  
-  - `NodeInfo`: id e endereço de rede por nó.
-
-- **Step 3 – Consenso Basic HotStuff (sem falhas)**  
-  - `HotStuffNode`: Init, Propose, Decide (upcall); três fases prepare/pre-commit/commit; quórum 2f+1 (L03/L04); rotação de líder por view (L02: rank = view mod N); forwarding do QC da view anterior na proposta (project_details).  
-  - Tipos: `Block`, `Proposal`, `Vote`, `QuorumCertificate`, `LeaderElection`, `ConsensusWire`.
-
-- **Blockchain**  
-  - `BlockchainService` e `InMemoryBlockchainService` com `append()`, `onDecide()` e `getAll()`; `onDecide()` já adiciona ao log.
-
-- **Step 4 – Deteção de falhas (crash)**  
-  - `FailureDetector` com `isSuspected`, `getSuspected`, `addListener` (L02: indicação &lt;crash, p&gt;).  
-  - `SimpleTimeoutFailureDetector`: heartbeats periódicos + timeout → suspeitar nó (project_details: "simple timeout-based failure detector is sufficient").  
-  - `AplMultiplexer`: primeiro byte no wire 0=consenso, 1=heartbeat; permite enviar heartbeats sem misturar com consenso.  
-  - Integração: quando o líder é suspeito, `HotStuffNode.advanceView()` avança para a view seguinte (novo líder).
-
-- **Step 5 – Processos bizantinos**  
-  - **Propostas:** o líder assina `block.toBytes()`; réplicas verificam com a chave pública do líder antes de aceitar.  
-  - **Votos:** cada réplica assina o voto; o líder verifica a assinatura e só conta votos válidos.  
-  - **QC:** o certificado inclui o mapa (voterId → assinatura); quem recebe um QC verifica que há pelo menos 2f+1 assinaturas válidas (impede líder bizantino de forjar QC).  
-  - `CryptoProvider` (Java Crypto) usado na APL e no consenso; `JavaCryptoProvider` (RSA) já integrado.
-
-- **Servidor e cliente (esqueleto)**  
-  - `NodeServer` faz a ponte entre `HotStuffNode` e `BlockchainService`; `ClientApp` é um placeholder que deve usar `ClientLibrary`.
-
-- **Testes**  
-  - `BasicFairLossLinkTest`, `InMemoryBlockchainServiceTest`, `HotStuffConsensusTest` (4 nós, uma e duas decisões).
+- **Java 17**
+- **Maven 3.x**
 
 ---
 
-## Alinhamento com as aulas (L01–L04)
+## Structure and features
 
-- **L02 – Abstrações:** Fair Loss (FLL1–FLL3), Stubborn (SL1–SL2), Perfect Links (PL1–PL3), Authenticated Perfect Links (APL1–APL3); líder por round = rank r mod N; falhas crash vs. bizantinas.
-- **L03/L04 – Quórum bizantino:** segurança exige intersecção de dois quóruns em ≥1 processo correcto; Q = 2f+1, N > 3f; usado no consenso para contar votos.
-- **project_details:** Basic HotStuff (Algorithm 2), sem chaining; rotação de líder baseada em forwarding de QC; Init, Propose, Decide; upcall no Decide; cliente &lt;append, string&gt;; UDP e camadas em cima.
-
----
-
-## O que falta fazer (próximos passos)
-
-1. ~~**Step 3 – HotStuff sem tolerância a faltas**~~ **Feito.**  
-   - HotStuff Algorithm 2 com três fases, quórum 2f+1, líder view mod N, high QC na proposta.
-
-2. ~~**Step 4 – Deteção de falhas (crash)**~~ **Feito.**  
-   - `SimpleTimeoutFailureDetector` (heartbeats + timeout); quando líder é suspeito, avançar view.
-
-3. ~~**Step 5 – Processos bizantinos**~~ **Feito.**  
-   - Propostas e votos assinados; QC com assinaturas verificáveis; líder bizantino não consegue forjar QC.
-
-4. **Step 6 – Biblioteca de cliente e fluxo completo**  
-   - Implementar uma classe que implemente `ClientLibrary` e comunique com os membros da blockchain (ex.: enviar pedidos de append e esperar confirmação).  
-   - Ligar `InMemoryBlockchainService.append()` ao primitive `Propose` do consenso (preencher o “gap” cliente ↔ BFT).  
-   - Completar `ClientApp` (parsing de argumentos e chamadas a `ClientLibrary.append()`).
-
-5. **Testes intrusivos e demos**  
-   - Completar `NetworkSimulator` (atrasos, perdas, duplicados, reordenação).  
-   - Completar `ByzantineBehavior` para inyectar falhas em testes.  
-   - Adicionar testes que usem o simulador e nós bizantinos.  
-   - Preparar demos que mostrem deteção de comportamento bizantino (para a submissão).
-
-6. **Entrega**  
-   - README com instruções para correr demos/testes.  
-   - Relatório (até 5 páginas, formato LNCS) com justificação do desenho, ameaças e mecanismos de protecção.
-
----
-
-## Guidance para Step 6 – Cliente (biblioteca e fluxo completo)
-
-Texto para quem for implementar a parte do cliente. O enunciado pede um cliente que submete pedidos &lt;append, string&gt; e espera uma resposta a confirmar se e quando o pedido foi executado.
-
-### 1. Implementação da `ClientLibrary`
-
-A interface já existe em `client/ClientLibrary.java`: `CompletableFuture<Void> append(String value)`. Falta **uma classe que a implemente** e que:
-
-- **Comunique com os membros da blockchain**  
-  O cliente corre noutra máquina/processo, por isso tem de enviar pedidos pela rede para os nós. Isso implica:
-  - conhecer os endereços de (alguns) membros — via config ou argumentos (ex.: lista de host:port);
-  - abrir ligação (ex.: UDP, reutilizando `UdpEndpoint` ou uma camada simples) para esses nós;
-  - serializar o pedido “append &lt;string&gt;” e enviá-lo.
-
-- **Preencha o “gap” cliente ↔ BFT**  
-  O enunciado deixa como decisão de desenho como é que um pedido de cliente vira uma proposta BFT. Opções típicas:
-  - **Enviar a um único nó (ex.: líder ou um “proxy”):** esse nó recebe o pedido e chama `blockchainService.append(value)` (que já está ligado a `hotStuffNode.propose(value)`). O cliente espera uma resposta desse nó.
-  - **Enviar a todos os nós (ou a um quórum):** qualquer nó que receba pode fazer o propose; o cliente espera uma resposta de “decidido” (ex.: de um nó, ou após f+1 respostas).
-
-- **Resposta ao cliente**  
-  O enunciado pede que o cliente **espere uma resposta que confirme se e quando o pedido foi executado**. Por isso a implementação deve:
-  - fazer o append de forma assíncrona (como na interface);
-  - **completar o `CompletableFuture`** quando houver confirmação (ex.: mensagem “decidido para este pedido”) ou em caso de timeout/erro.
-
-Ou seja: uma classe que implemente `ClientLibrary`, fale com os nós por rede, envie o pedido de append e complete o `Future` quando o serviço confirmar (ou falhar).
-
-### 2. Lado servidor (nós) – handler do pedido do cliente
-
-Do lado dos nós, **`append` já está ligado ao Propose**: `InMemoryBlockchainService.append()` chama o `proposer` configurado com `hotStuffNode::propose`. O que falta é **um canal e um protocolo** para o cliente falar com os nós:
-
-- **Formato de mensagem:** definir um formato (ex.: tipo “client request” + string a append + id do pedido) para os nós receberem pedidos de clientes (num porto ou canal separado do consenso, ou multiplexado com um tipo de mensagem distinto).
-- **Handler no nó:** quando um nó recebe uma mensagem de “pedido de append” do cliente, deve chamar `blockchainService.append(value)`.
-- **Resposta “decidido”:** quando o consenso faz Decide (upcall `onDecide`), o nó precisa de notificar o cliente (ex.: enviar uma mensagem “decidido” com o id do pedido ou o valor). Isto pode exigir associar pedidos em curso a um id e, no upcall, enviar a resposta ao cliente que fez esse pedido (e completar o lado do cliente se for uma biblioteca embebida, ou enviar pela rede).
-
-Ou seja: no nó, um handler que receba “pedido de append”, chame `blockchainService.append(value)` e, quando o valor for decidido, envie uma resposta ao cliente.
-
-### 3. Completar a `ClientApp`
-
-- **Parsing de argumentos:** por exemplo endereços dos nós (host:port), string a fazer append, eventualmente número de pedidos.
-- **Instanciar a implementação concreta de `ClientLibrary`** (com essa config).
-- **Chamar `clientLibrary.append(string)`** (e opcionalmente `future.get()` ou callbacks para imprimir “sucesso” / “falha”).
-
-### 4. Resumo do fluxo
-
-1. **Cliente** chama `clientLibrary.append("foo")`.
-2. A implementação de **ClientLibrary** envia uma mensagem “append foo” (e.g. com id de pedido) para o(s) nó(s).
-3. **Nó** recebe a mensagem, chama `blockchainService.append("foo")` → isso dispara `hotStuffNode.propose("foo")`.
-4. Consenso corre (HotStuff); quando há **Decide**, o nó (ou vários) recebe o upcall `onDecide("foo")`.
-5. O **nó** envia uma resposta ao cliente (ex.: “decidido, pedido X”).
-6. A **ClientLibrary** recebe a resposta e completa o `CompletableFuture` associado a esse pedido.
-
-Ficheiros relevantes: `client/ClientLibrary.java` (interface), `client/ClientApp.java` (main do cliente), `blockchain/InMemoryBlockchainService.java` (já tem `setProposer` e `append` que chama o proposer), `server/NodeServer.java` (onde o serviço e o consenso estão ligados).
+- **Static membership:** `config` (`SystemConfig`, `NodeInfo`) — addresses and keys known before startup.
+- **UDP network:** base communication over UDP (`network/udp`); no TLS. Layered abstractions: Fair Loss → Stubborn → Authenticated Perfect Link (APL).
+- **Basic HotStuff consensus:** `consensus/hotstuff` — Init, Propose, Decide (upcall); three phases; quorum 2f+1; leader rotation per view; QC with signatures (Byzantine tolerance).
+- **Failure detection:** `FailureDetector` (timeout + heartbeats); when the leader is suspected, the view advances.
+- **Blockchain:** `BlockchainService` / `InMemoryBlockchainService` — append-only in memory; upcall on Decide.
+- **Client:** `ClientLibrary` with `<append, string>`; `DepChainClientLibrary` (UDP APPEND/DECIDED); `ClientApp` for command line.
+- **Tests and demos:** JUnit per layer; network simulator (`NetworkSimulator`) and runnable demos for Byzantine detection and message loss.
 
 ---
 
 ## Build (Maven)
 
-- Compilar e correr testes: `mvn test`
-- Empacotar JAR: `mvn package`  
-  - O JAR usa `depchain.Main` como `Main-Class`.
+- Compile: `mvn compile`
+- Package: `mvn package` (JAR in `target/`, Main-Class: `depchain.Main`)
 
-Estrutura Maven habitual: `src/main/java`, `src/test/java`.
+Layout: `src/main/java`, `src/test/java`.
 
 ---
 
-## Layout do código
+## Running tests
+
+All tests (JUnit 5):
+
+```bash
+mvn test
+```
+
+By class:
+
+```bash
+mvn test -Dtest=HotStuffConsensusTest
+mvn test -Dtest=BasicFairLossLinkTest
+mvn test -Dtest=InMemoryBlockchainServiceTest
+```
+
+Test classes:
+
+- **`depchain.consensus.HotStuffConsensusTest`** — consensus (4 nodes, one/two decisions); intrusive tests: 1 silent Byzantine node (5 nodes), message loss (drop rate), SILENT leader with view change.
+- **`depchain.network.fairloss.BasicFairLossLinkTest`** — Fair Loss Link over UDP.
+- **`depchain.blockchain.InMemoryBlockchainServiceTest`** — in-memory blockchain service.
+
+---
+
+## Submission demos
+
+The demos illustrate security and dependability mechanisms. They run **locally** (multiple nodes on the same host, different ports).
+
+**Prerequisite:** `mvn compile` (or `mvn package`).
+
+### Demo 1: One Byzantine node (SILENT)
+
+Consensus with 1 silent node (messages dropped by the simulator) and **failure detector** suspecting that node.
+
+- 5 nodes; node 4 SILENT. Leader (node 0) proposes `"hello"`. All decide; nodes 0–3 come to suspect node 4.
+
+```bash
+mvn exec:java "-Dexec.mainClass=depchain.demo.DemoByzantineSilent"
+```
+
+With JAR: `java -cp target/depchain-1.0-SNAPSHOT.jar depchain.demo.DemoByzantineSilent`
+
+**Expected result:** All 5 nodes decided `"hello"`; “Failure detector (suspected nodes)” section with node 4 suspected; “Demo finished successfully”.
+
+### Demo 2: Message loss (Stubborn Link)
+
+Consensus with message loss on the network; Stubborn Link (retransmissions) ensures completion.
+
+- 4 nodes; 40% of messages from node 2 to node 0 are dropped. Leader proposes `"demo-value"`. All decide.
+
+```bash
+mvn exec:java "-Dexec.mainClass=depchain.demo.DemoMessageLoss"
+```
+
+With JAR: `java -cp target/depchain-1.0-SNAPSHOT.jar depchain.demo.DemoMessageLoss`
+
+**Expected result:** All 4 nodes decided `"demo-value"`; “Demo finished successfully”.
+
+### Demo 3: View change (suspected leader)
+
+Shows the **failure detector** and **view change** when the leader of view 0 does not respond (SILENT). Nodes 1–4 advance to view 1 and the new leader (node 1) proposes.
+
+- 5 nodes; node 0 (leader view 0) SILENT. After ~3.5 s (FD timeout), node 1 (leader view 1) proposes `"after-view-change"`. Nodes 1,2,3,4 decide (node 0 may stay in view 0).
+
+```bash
+mvn exec:java "-Dexec.mainClass=depchain.demo.DemoViewChange"
+```
+
+With JAR: `java -cp target/depchain-1.0-SNAPSHOT.jar depchain.demo.DemoViewChange`
+
+**Expected result:** Messages indicating wait for FD; then “Node 1 proposes”; nodes 1–4 decide; “Current view” section with view ≥ 1 on nodes that advanced; “Demo finished successfully”.
+
+### Demo 4: Client–service flow
+
+Demonstrates the full flow: client sends APPEND, nodes run consensus, client receives DECIDED. The client is implemented in `DepChainClientLibrary` and `ClientRequestHandler` (client port = member port + 10000).
+
+For a demo with real consensus you need **multiple nodes** running (quorum 2f+1). Steps:
+
+1. Start 4 nodes (each with its own config; member ports, e.g. 9000–9003; client ports 19000–19003). This can be done with 4 JVMs running `NodeServer` with suitable configs (the project does not include a multi-process launcher; you can use configs from `SystemConfig.createDemoConfigsWithKeys(4, 9000)` per node).
+2. In another process, run the client against one of the nodes, e.g. client port 19000:
+
+```bash
+mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 hello"
+```
+
+The client sends APPEND; the node that receives it proposes via HotStuff; on Decide, the node sends DECIDED to the client. See **Running the client** below for more details.
+
+*(On Windows/PowerShell use quotes: `"-Dexec.mainClass=..."`.)*
+
+---
+
+## Running the client
+
+1. Start one or more nodes (member port + client port = member port + 10000).
+2. Client: `host` `clientPort` `value`.
+
+Example (node on 9000 → client port 19000):
+
+```bash
+mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 hello"
+```
+
+Or with JAR: `java -cp target/depchain-1.0-SNAPSHOT.jar depchain.client.ClientApp 127.0.0.1 19000 hello`
+
+---
+
+## Code layout
 
 ```
 src/main/java/depchain/
-  Main                  – ponto de entrada
-  config/               – SystemConfig, NodeInfo (membros estáticos e chaves)
+  Main                     – entry point
+  config/                  – SystemConfig, NodeInfo
   network/
-    udp/                – UdpEndpoint, UdpClient, UdpServer
-    fairloss/           – FairLossLink, BasicFairLossLink
-    stubborn/           – StubbornLink, BasicStubbornLink
-    authenticated/      – AuthenticatedPerfectLink, BasicAuthenticatedPerfectLink
-    AplMultiplexer      – 0=consensus, 1=heartbeat; ConsensusNetwork
-  failure/              – FailureDetector, SimpleTimeoutFailureDetector
-  consensus/hotstuff/   – HotStuffNode, Block, Proposal, Vote, QuorumCertificate, LeaderElection
-  broadcast/            – QuorumTracker
-  failure/              – FailureDetector (interface)
-  crypto/               – CryptoProvider (interface)
-  blockchain/           – BlockchainService, InMemoryBlockchainService
-  client/               – ClientLibrary (interface), ClientApp
-  server/               – NodeServer (bootstrap do nó)
-  simulator/            – NetworkSimulator, ByzantineBehavior (placeholders para testes)
-src/test/java/          – testes por camada (ex.: BasicFairLossLinkTest, InMemoryBlockchainServiceTest)
+    udp/                   – UdpEndpoint, UdpClient, UdpServer
+    fairloss/              – FairLossLink, BasicFairLossLink, SimulatedFairLossLink
+    stubborn/              – StubbornLink, BasicStubbornLink
+    authenticated/         – AuthenticatedPerfectLink, BasicAuthenticatedPerfectLink
+    AplMultiplexer         – 0=consensus, 1=heartbeat; ConsensusNetwork
+  failure/                 – FailureDetector, SimpleTimeoutFailureDetector
+  consensus/hotstuff/       – HotStuffNode, Block, Vote, QuorumCertificate, LeaderElection, ConsensusWire
+  crypto/                  – CryptoProvider, JavaCryptoProvider
+  blockchain/              – BlockchainService, InMemoryBlockchainService
+  client/                  – ClientLibrary, DepChainClientLibrary, ClientApp
+  server/                  – NodeServer, ClientRequestHandler
+  simulator/               – NetworkSimulator, ByzantineBehavior
+  demo/                    – DemoByzantineSilent, DemoMessageLoss, DemoViewChange
+src/test/java/             – tests (HotStuffConsensusTest, BasicFairLossLinkTest, InMemoryBlockchainServiceTest)
 ```
 
----
-
-## Notas
-
-- A rede deve usar **UDP** como indicado no enunciado; não se assume TLS nem canais seguros.
-- O “gap” entre o interface do cliente (`<append, string>`) e o interface BFT (Init, Propose, Decide) deve ser resolvido no vosso desenho (por exemplo no serviço de blockchain e na biblioteca de cliente).
-- O esqueleto deve ser estendido com a vossa implementação original para cumprir todos os requisitos da etapa 1.

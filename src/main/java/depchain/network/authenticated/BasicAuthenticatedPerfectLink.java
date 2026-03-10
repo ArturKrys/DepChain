@@ -18,7 +18,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Authenticated Perfect Links (L02: APL using Stubborn Links).
+ * Authenticated Perfect Links (APL using Stubborn Links).
  * APL1 Reliable delivery, APL2 No duplication, APL3 Authenticity.
  * Uses delivered set for no duplication and CryptoProvider for authenticate/verify.
  */

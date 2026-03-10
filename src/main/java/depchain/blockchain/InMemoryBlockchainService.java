@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * Minimal in-memory implementation for stage 1 (project_details).
+ * Minimal in-memory implementation for stage 1.
  * Keeps an array of append-only strings; onDecide upcall from consensus (Decide primitive).
  */
 public class InMemoryBlockchainService implements BlockchainService {

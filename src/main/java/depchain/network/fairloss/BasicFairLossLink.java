@@ -11,9 +11,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Basic implementation of a fair-loss link on top of UDP (L02: Fair Loss Links).
+ * Basic implementation of a fair-loss link on top of UDP (Fair Loss Links).
  * FLL1 Fair-loss, FLL2 Finite duplication, FLL3 No creation.
- * project_details: basic communication using UDP; build abstractions on top.
+ * Basic communication using UDP; build abstractions on top.
  */
 public class BasicFairLossLink implements FairLossLink {
 

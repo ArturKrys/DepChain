@@ -3,7 +3,7 @@ package depchain.client;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Client library (project_details): translates application calls into requests to the service.
+ * Client library: translates application calls into requests to the service.
  * Interface &lt;append, string&gt;; gap to BFT Init/Propose/Decide is a design decision.
  */
 public interface ClientLibrary {

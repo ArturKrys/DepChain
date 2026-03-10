@@ -4,7 +4,7 @@ import java.io.*;
 import java.util.Objects;
 
 /**
- * HotStuff vote: replica attests (view, phase, blockHash). Step 3 uses no crypto.
+ * HotStuff vote: replica attests (view, phase, blockHash). May be used without crypto.
  */
 public class Vote {
 

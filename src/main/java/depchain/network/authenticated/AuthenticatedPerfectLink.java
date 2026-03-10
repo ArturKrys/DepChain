@@ -3,7 +3,7 @@ package depchain.network.authenticated;
 import depchain.config.NodeInfo;
 
 /**
- * Abstraction for Authenticated Perfect Links (Step 2).
+ * Abstraction for Authenticated Perfect Links.
  *
  * This should:
  * - build on top of Stubborn Links,

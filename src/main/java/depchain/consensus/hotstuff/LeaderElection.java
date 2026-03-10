@@ -5,8 +5,8 @@ import depchain.config.NodeInfo;
 import java.util.List;
 
 /**
- * Round-robin leader election (L02: rotating Byzantine leader election).
- * Leader at round r is process with rank r mod N; matches project_details and HotStuff Algorithm 2.
+ * Round-robin leader election (rotating Byzantine leader election).
+ * Leader at round r is process with rank r mod N; matches HotStuff Algorithm 2.
  */
 public class LeaderElection {
 

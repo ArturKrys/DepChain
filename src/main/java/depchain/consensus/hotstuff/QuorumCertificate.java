@@ -4,7 +4,7 @@ import java.io.*;
 import java.util.*;
 
 /**
- * Quorum certificate: (view, phase, blockHash) plus voter ids and, for Step 5, their signatures.
+ * Quorum certificate: (view, phase, blockHash) plus voter ids and their signatures.
  * With signatures, receivers verify 2f+1 valid signatures to tolerate Byzantine leaders.
  */
 public class QuorumCertificate {
@@ -13,7 +13,7 @@ public class QuorumCertificate {
     private final Phase phase;
     private final long blockHash;
     private final Set<Integer> voterIds;
-    /** Step 5: voterId -> signature over (view, phase, blockHash, voterId); null if legacy. */
+    /** voterId -> signature over (view, phase, blockHash, voterId); null if legacy. */
     private final Map<Integer, byte[]> signatures;
 
     public QuorumCertificate(int viewNumber, Phase phase, long blockHash, Set<Integer> voterIds) {

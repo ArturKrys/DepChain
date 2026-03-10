@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Basic HotStuff node (Algorithm 2, three-phase, no chaining).
- * Step 5: votes and proposals signed; QCs carry signatures so Byzantine leaders cannot forge QCs.
+ * Votes and proposals signed; QCs carry signatures so Byzantine leaders cannot forge QCs.
  */
 public class HotStuffNode implements AuthenticatedPerfectLink.Listener {
 
@@ -29,7 +29,7 @@ public class HotStuffNode implements AuthenticatedPerfectLink.Listener {
     private volatile int currentView = 0;
     private final Map<Integer, Block> viewToBlock = new ConcurrentHashMap<>();
     private volatile QuorumCertificate lastCommitQc = null;
-    /** key: "view:phase:blockHash" -> voterId -> signature (Step 5: collect signatures for QC). */
+    /** key: "view:phase:blockHash" -> voterId -> signature (collect signatures for QC). */
     private final Map<String, Map<Integer, byte[]>> voteCollector = new ConcurrentHashMap<>();
 
     public HotStuffNode(SystemConfig config,
@@ -52,7 +52,7 @@ public class HotStuffNode implements AuthenticatedPerfectLink.Listener {
                         FailureDetector failureDetector) {
         this.config = Objects.requireNonNull(config);
         this.link = Objects.requireNonNull(link);
-        this.crypto = crypto; // null: no signing/verification (Step 3 compat)
+        this.crypto = crypto; // null: no signing/verification (legacy compat)
         this.leaderElection = new LeaderElection(config.getMembers());
         this.quorumSize = 2 * config.getF() + 1;
         this.onDecideCallback = onDecideCallback != null ? onDecideCallback : (v) -> {};
@@ -97,7 +97,7 @@ public class HotStuffNode implements AuthenticatedPerfectLink.Listener {
                 ? viewToBlock.get(view - 1).getBlockHash() : 0L;
         Block block = new Block(view, valueStr, parentHash);
         viewToBlock.put(view, block);
-        // Forward previous view's commit QC as high QC (project_details: leader rotation based on forwarding QC).
+        // Forward previous view's commit QC as high QC (leader rotation based on forwarding QC).
         QuorumCertificate highQc = lastCommitQc;
         try {
             byte[] leaderSig = signIfPresent(block.toBytes());
@@ -236,12 +236,12 @@ public class HotStuffNode implements AuthenticatedPerfectLink.Listener {
         return currentView;
     }
 
-    /** Leader id for current view (for Step 4: advance when leader suspected). */
+    /** Leader id for current view (advance when leader suspected). */
     public int getCurrentLeaderId() {
         return leaderElection.getLeaderIdForView(currentView);
     }
 
-    /** Step 4: when leader is suspected (crashed), advance to next view so a new leader takes over. */
+    /** When leader is suspected (crashed), advance to next view so a new leader takes over. */
     private void advanceViewIfLeaderSuspected(FailureDetector fd) {
         int leaderId = getCurrentLeaderId();
         if (fd.isSuspected(leaderId)) {

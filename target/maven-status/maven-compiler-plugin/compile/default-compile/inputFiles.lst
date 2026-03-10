@@ -3,6 +3,7 @@ C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\blockchain
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\broadcast\QuorumTracker.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\client\ClientApp.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\client\ClientLibrary.java
+C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\client\DepChainClientLibrary.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\config\NodeInfo.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\config\SystemConfig.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\consensus\hotstuff\Block.java
@@ -15,6 +16,9 @@ C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\consensus\
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\consensus\hotstuff\Vote.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\crypto\CryptoProvider.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\crypto\JavaCryptoProvider.java
+C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\demo\DemoByzantineSilent.java
+C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\demo\DemoMessageLoss.java
+C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\demo\DemoViewChange.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\failure\FailureDetector.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\failure\SimpleTimeoutFailureDetector.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\Main.java
@@ -24,12 +28,14 @@ C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\au
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\ConsensusNetwork.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\fairloss\BasicFairLossLink.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\fairloss\FairLossLink.java
+C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\fairloss\SimulatedFairLossLink.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\stubborn\BasicStubbornLink.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\stubborn\StubbornLink.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\udp\UdpClient.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\udp\UdpEndpoint.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\udp\UdpServer.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\network\UdpLink.java
+C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\server\ClientRequestHandler.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\server\NodeServer.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\simulator\ByzantineBehavior.java
 C:\Users\Afonso\Downloads\sec_project\DepChain\src\main\java\depchain\simulator\NetworkSimulator.java

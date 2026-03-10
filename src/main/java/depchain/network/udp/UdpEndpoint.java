@@ -9,9 +9,8 @@ import java.net.SocketException;
 /**
  * A single UDP endpoint bound to a fixed local address/port.
  *
- * This matches the L02 model better than having a separate client socket that
- * uses ephemeral ports, because receivers can identify senders by their known
- * listening port (static membership).
+ * Using one socket for send/receive matches static membership: receivers can
+ * identify senders by their known listening port.
  *
  * This endpoint supports both send and receive over the same socket.
  */

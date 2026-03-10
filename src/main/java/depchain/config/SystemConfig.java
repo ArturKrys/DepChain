@@ -14,8 +14,8 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Static membership and PKI for DepChain (project_details, L02).
- * Membership and keys are well-known before start; N>3f for Byzantine quorums (L03/L04).
+ * Static membership and PKI for DepChain.
+ * Membership and keys are well-known before start; N>3f for Byzantine quorums.
  */
 public class SystemConfig {
 

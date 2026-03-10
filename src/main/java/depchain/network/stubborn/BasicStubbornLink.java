@@ -9,7 +9,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Basic stubborn link on top of Fair Loss (L02: Stubborn Links using FLL).
+ * Basic stubborn link on top of Fair Loss (Stubborn Links using FLL).
  * SL1 Stubborn delivery, SL2 No creation; resends to improve delivery.
  */
 public class BasicStubbornLink implements StubbornLink, FairLossLink.Listener {

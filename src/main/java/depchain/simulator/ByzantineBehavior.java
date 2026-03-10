@@ -1,15 +1,25 @@
 package depchain.simulator;
 
 /**
- * Placeholder for configurable Byzantine behaviors used in tests.
- *
- * Examples:
- * - sending conflicting votes
- * - proposing invalid blocks
- * - selectively dropping or forging messages
+ * Configurable Byzantine behaviors for intrusive tests.
+ * Use with NetworkSimulator to simulate faulty nodes.
  */
-public class ByzantineBehavior {
+public enum ByzantineBehavior {
 
-    // TODO: model different Byzantine strategies for members.
+    /** Node sends nothing (all messages dropped) — simulates crash or silent Byzantine. */
+    SILENT,
+
+    // Future: CONFLICTING_VOTES, INVALID_PROPOSAL, etc.
+    ;
+
+    /** Applies this behavior for the given node to the simulator. */
+    public void apply(NetworkSimulator simulator, int nodeId) {
+        switch (this) {
+            case SILENT:
+                simulator.setDropAllFrom(nodeId);
+                break;
+            default:
+                break;
+        }
+    }
 }
-

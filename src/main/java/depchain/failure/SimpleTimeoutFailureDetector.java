@@ -9,8 +9,8 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Simple timeout-based failure detector (Step 4). L02: heartbeats + timeout → suspect.
- * project_details: "a simple timeout-based failure detector is sufficient" for crash faults.
+ * Simple timeout-based failure detector. Heartbeats + timeout → suspect.
+ * A simple timeout-based failure detector is sufficient for crash faults.
  */
 public class SimpleTimeoutFailureDetector implements FailureDetector, AplMultiplexer.HeartbeatReceiver {
 

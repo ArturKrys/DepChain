@@ -5,7 +5,7 @@ import java.util.Base64;
 
 /**
  * Minimal CryptoProvider using Java's RSA (SHA-256 with RSA).
- * Suitable for Step 3 and integration tests; Step 5 may replace with threshold sigs.
+ * Suitable for integration tests; may be replaced with threshold sigs for production.
  */
 public class JavaCryptoProvider implements CryptoProvider {
 

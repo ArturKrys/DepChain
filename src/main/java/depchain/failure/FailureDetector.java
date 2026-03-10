@@ -3,8 +3,8 @@ package depchain.failure;
 import java.util.Set;
 
 /**
- * Failure detector for crash faults (Step 4). L02: indication &lt;crash, p&gt;.
- * project_details: "a simple timeout-based failure detector is sufficient."
+ * Failure detector for crash faults. Indication &lt;crash, p&gt;.
+ * A simple timeout-based failure detector is sufficient.
  */
 public interface FailureDetector {
 
