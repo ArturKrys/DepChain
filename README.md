@@ -104,26 +104,11 @@ With JAR: `java -cp target/depchain-1.0-SNAPSHOT.jar depchain.demo.DemoViewChang
 
 **Expected result:** Messages indicating wait for FD; then “Node 1 proposes”; nodes 1–4 decide; “Current view” section with view ≥ 1 on nodes that advanced; “Demo finished successfully”.
 
-### Demo 4: Client–service flow
-
-Demonstrates the full flow: client sends APPEND, nodes run consensus, client receives DECIDED. The client is implemented in `DepChainClientLibrary` and `ClientRequestHandler` (client port = member port + 10000).
-
-For a demo with real consensus you need **multiple nodes** running (quorum 2f+1). Steps:
-
-1. Start 4 nodes (each with its own config; member ports, e.g. 9000–9003; client ports 19000–19003). This can be done with 4 JVMs running `NodeServer` with suitable configs (the project does not include a multi-process launcher; you can use configs from `SystemConfig.createDemoConfigsWithKeys(4, 9000)` per node).
-2. In another process, run the client against one of the nodes, e.g. client port 19000:
-
-```bash
-mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 hello"
-```
-
-The client sends APPEND; the node that receives it proposes via HotStuff; on Decide, the node sends DECIDED to the client. See **Running the client** below for more details.
-
-*(On Windows/PowerShell use quotes: `"-Dexec.mainClass=..."`.)*
-
 ---
 
 ## Running the client
+
+The client sends APPEND to a node’s client port (member port + 10000) and waits for DECIDED. The project does not include a multi-process launcher, so to run the client against a live chain you would need to start multiple nodes manually (e.g. separate JVMs with configs from `SystemConfig.createDemoConfigsWithKeys`). The client interface is in `DepChainClientLibrary` and `ClientApp`.
 
 1. Start one or more nodes (member port + client port = member port + 10000).
 2. Client: `host` `clientPort` `value`.

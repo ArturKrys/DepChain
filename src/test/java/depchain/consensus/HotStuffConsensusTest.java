@@ -82,7 +82,7 @@ class HotStuffConsensusTest {
         }
     }
 
-    /** Intrusive: one node is SILENT (all its messages dropped). Leader does not count its own vote, so we need 3 follower votes. With n=5, silence node 4 → votes from 1,2,3 = quorum. */
+    /** Intrusive: one node is SILENT (all its messages dropped). With n=5, silence node 4; view 0 leader is node 0, and a quorum still forms so consensus decides. */
     @Test
     void consensusWithOneSilentByzantineNode() throws Exception {
         int n = 5;
