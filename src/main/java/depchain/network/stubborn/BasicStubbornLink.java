@@ -2,6 +2,7 @@ package depchain.network.stubborn;
 
 import depchain.config.NodeInfo;
 import depchain.network.fairloss.FairLossLink;
+import depchain.util.Log;
 
 import java.util.Objects;
 import java.util.concurrent.Executors;
@@ -13,6 +14,8 @@ import java.util.concurrent.TimeUnit;
  * SL1 Stubborn delivery, SL2 No creation; resends to improve delivery.
  */
 public class BasicStubbornLink implements StubbornLink, FairLossLink.Listener {
+
+    private static final Log log = Log.forClass(BasicStubbornLink.class);
 
     private final FairLossLink fairLossLink;
     private volatile Listener listener;
@@ -38,6 +41,7 @@ public class BasicStubbornLink implements StubbornLink, FairLossLink.Listener {
 
     @Override
     public void send(NodeInfo destination, byte[] payload) {
+        //log.debug("sending to node {}", destination.getId());
         // Initial send.
         fairLossLink.send(destination, payload);
 
@@ -52,6 +56,7 @@ public class BasicStubbornLink implements StubbornLink, FairLossLink.Listener {
 
     @Override
     public void onReceive(NodeInfo source, byte[] payload) {
+        //log.debug("received from node {}", source.getId());
         Listener l = listener;
         if (l != null) {
             l.onReceive(source, payload);

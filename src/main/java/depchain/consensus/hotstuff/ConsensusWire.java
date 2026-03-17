@@ -15,6 +15,7 @@ public final class ConsensusWire {
     public static final byte TYPE_PREPARE_QC = 3;
     public static final byte TYPE_PRECOMMIT_QC = 4;
     public static final byte TYPE_COMMIT_QC = 5;
+    public static final byte TYPE_NEW_VIEW = 6;
 
     private ConsensusWire() {}
 
@@ -70,6 +71,21 @@ public final class ConsensusWire {
         return baos.toByteArray();
     }
 
+    public static byte[] encodeNewView(QuorumCertificate highestPrepareQc) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(baos)) {
+            out.writeByte(TYPE_NEW_VIEW);
+            boolean hasQc = highestPrepareQc != null;
+            out.writeBoolean(hasQc);
+            if (hasQc) {
+                byte[] qcBytes = highestPrepareQc.toBytes();
+                out.writeInt(qcBytes.length);
+                out.write(qcBytes);
+            }
+        }
+        return baos.toByteArray();
+    }
+
     public static Message decode(byte[] payload) throws IOException {
         if (payload == null || payload.length < 1) {
             throw new IOException("Empty payload");
@@ -91,7 +107,7 @@ public final class ConsensusWire {
                     }
                     int sigLen = in.readInt();
                     byte[] proposalSignature = sigLen > 0 ? readBytes(in, sigLen) : null;
-                    return new Message(block, highQc, null, null, proposalSignature, null);
+                    return new Message(type, block, highQc, null, null, proposalSignature, null);
                 }
                 case TYPE_VOTE: {
                     int voteLen = in.readInt();
@@ -100,7 +116,7 @@ public final class ConsensusWire {
                     Vote vote = Vote.fromBytes(voteBytes);
                     int sigLen = in.readInt();
                     byte[] voteSignature = sigLen > 0 ? readBytes(in, sigLen) : null;
-                    return new Message(null, null, vote, null, null, voteSignature);
+                    return new Message(type, null, null, vote, null, null, voteSignature);
                 }
                 case TYPE_PREPARE_QC:
                 case TYPE_PRECOMMIT_QC:
@@ -109,7 +125,18 @@ public final class ConsensusWire {
                     byte[] qcBytes = new byte[qcLen];
                     in.readFully(qcBytes);
                     QuorumCertificate qc = QuorumCertificate.fromBytes(qcBytes);
-                    return new Message(null, null, null, qc, null, null);
+                    return new Message(type, null, null, null, qc, null, null);
+                }
+                case TYPE_NEW_VIEW: {
+                    boolean hasQc = in.readBoolean();
+                    QuorumCertificate qc = null;
+                    if (hasQc) {
+                        int qcLen = in.readInt();
+                        byte[] qcBytes = new byte[qcLen];
+                        in.readFully(qcBytes);
+                        qc = QuorumCertificate.fromBytes(qcBytes);
+                    }
+                    return new Message(type, null, null, null, qc, null, null);
                 }
                 default:
                     throw new IOException("Unknown message type: " + type);
@@ -125,6 +152,7 @@ public final class ConsensusWire {
 
     /** Decoded consensus message: at most one of block/proposal, vote, or qc is non-null. */
     public static class Message {
+        public final byte type;
         public final Block block;
         public final QuorumCertificate highQc;
         public final Vote vote;
@@ -132,8 +160,13 @@ public final class ConsensusWire {
         public final byte[] proposalSignature;
         public final byte[] voteSignature;
 
-        Message(Block block, QuorumCertificate highQc, Vote vote, QuorumCertificate qc,
+        Message(byte type,
+                Block block,
+                QuorumCertificate highQc,
+                Vote vote,
+                QuorumCertificate qc,
                 byte[] proposalSignature, byte[] voteSignature) {
+            this.type = type;
             this.block = block;
             this.highQc = highQc;
             this.vote = vote;

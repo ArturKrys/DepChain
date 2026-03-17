@@ -4,6 +4,7 @@ import depchain.config.NodeInfo;
 import depchain.config.SystemConfig;
 import depchain.crypto.CryptoProvider;
 import depchain.network.stubborn.StubbornLink;
+import depchain.util.Log;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -23,6 +24,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * Uses delivered set for no duplication and CryptoProvider for authenticate/verify.
  */
 public class BasicAuthenticatedPerfectLink implements AuthenticatedPerfectLink, StubbornLink.Listener {
+
+    private static final Log log = Log.forClass(BasicAuthenticatedPerfectLink.class);
 
     private final SystemConfig config;
     private final CryptoProvider cryptoProvider;
@@ -59,6 +62,7 @@ public class BasicAuthenticatedPerfectLink implements AuthenticatedPerfectLink, 
             byte[] signature = cryptoProvider.sign(toSign, privateKey);
 
             byte[] framed = frameMessage(localNode.getId(), destination.getId(), seqNo, payload, signature);
+            //log.debug("sending to node {}, seqNo={}, payload={}, signature={}", destination.getId(), seqNo, payload, signature);
             stubbornLink.send(destination, framed);
         } catch (Exception e) {
             // In a full implementation we would log or throw; for now we fail fast.
@@ -103,6 +107,7 @@ public class BasicAuthenticatedPerfectLink implements AuthenticatedPerfectLink, 
                 }
             }
 
+            //log.debug("received from node {}: senderId={}, seqNo={}, payload:{}, delivering to listener", source.getId(), m.senderId, m.seqNo, m.payload));
             listener.onReceive(source, m.payload);
         } catch (Exception e) {
             // Malformed message; ignore.

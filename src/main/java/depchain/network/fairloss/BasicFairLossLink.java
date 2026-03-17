@@ -3,6 +3,7 @@ package depchain.network.fairloss;
 import depchain.config.NodeInfo;
 import depchain.config.SystemConfig;
 import depchain.network.udp.UdpEndpoint;
+import depchain.util.Log;
 
 import java.net.InetSocketAddress;
 import java.net.SocketException;
@@ -16,6 +17,8 @@ import java.util.Map;
  * Basic communication using UDP; build abstractions on top.
  */
 public class BasicFairLossLink implements FairLossLink {
+
+    private static final Log log = Log.forClass(BasicFairLossLink.class);
 
     private final SystemConfig config;
     private final NodeInfo localNode;
@@ -42,6 +45,7 @@ public class BasicFairLossLink implements FairLossLink {
             NodeInfo sourceNode = nodeByAddress.get(sourceAddress);
             Listener l = this.listener;
             if (sourceNode != null && l != null) {
+                //log.debug("received from node {}: from {}:{} payload: {}", sourceNode.getId(), sourceAddress.getHostString(), sourceAddress.getPort(), payload);
                 l.onReceive(sourceNode, data);
             }
             // If source is unknown, we silently drop the message.
@@ -51,6 +55,7 @@ public class BasicFairLossLink implements FairLossLink {
     @Override
     public void send(NodeInfo destination, byte[] payload) {
         try {
+            //log.debug("sending to node {}: to {}:{} payload: {}", destination.getId(), destination.getAddress().getHostString(), destination.getAddress().getPort(), payload);
             udpEndpoint.send(payload, destination.getAddress());
         } catch (Exception e) {
             // For now we do not escalate, but a real implementation should log/handle this.
