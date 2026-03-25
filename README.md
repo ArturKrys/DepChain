@@ -22,6 +22,21 @@ DepChain project (Stage 1). Java (Maven) implementation with layers: config, net
 - **Tests and demos:** JUnit per layer; network simulator (`NetworkSimulator`) and runnable demos for Byzantine detection and message loss.
 
 ---
+## Run
+
+```bash
+python scripts/generate_cluster_config.py -n 4 -c 1
+```
+
+```bash
+mvn clean install
+```
+
+```bash
+mvn compile exec:java -Dexec.args="server 0 debug"
+```
+
+---
 
 ## Build (Maven)
 

@@ -1,5 +1,7 @@
 package depchain.network.udp;
 
+import depchain.util.Log;
+
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -21,6 +23,7 @@ public class UdpEndpoint {
     }
 
     private final InetSocketAddress bindAddress;
+    private final Log log;
 
     private DatagramSocket socket;
     private Thread listenerThread;
@@ -28,6 +31,7 @@ public class UdpEndpoint {
 
     public UdpEndpoint(InetSocketAddress bindAddress) {
         this.bindAddress = bindAddress;
+        this.log = Log.forTag("UdpEndpoint-" + (bindAddress != null ? bindAddress.getPort() : "?"));
     }
 
     public void start(Listener listener) throws SocketException {
@@ -52,6 +56,7 @@ public class UdpEndpoint {
                 System.arraycopy(packet.getData(), packet.getOffset(), payload, 0, packet.getLength());
                 InetSocketAddress source =
                         new InetSocketAddress(packet.getAddress(), packet.getPort());
+                //log.debug("received datagram from {}:{} payload: {}", packet.getAddress().getHostAddress(), packet.getPort(), payload);
                 listener.onDatagram(payload, source);
             } catch (IOException e) {
                 if (running) {
@@ -62,6 +67,7 @@ public class UdpEndpoint {
     }
 
     public void send(byte[] payload, InetSocketAddress destination) throws IOException {
+        //log.debug("sending datagram to {}:{} payload: {}", destination.getHostString(), destination.getPort(), payload);
         DatagramPacket packet =
                 new DatagramPacket(payload, payload.length, destination.getAddress(), destination.getPort());
         socket.send(packet);

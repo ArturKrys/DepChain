@@ -1,0 +1,52 @@
+{
+  "_comment": "DepChain Stage 2 — Genesis Block (block 0). All nodes must load exactly this file.",
+
+  "blockHeight": 0,
+  "timestamp": 1700000000000,
+  "prevBlockHash": "0000000000000000000000000000000000000000000000000000000000000000",
+
+  "_comment_addresses": "Addresses are 40-char hex (20-byte Ethereum style). Derive from public key: hex(SHA-256(pubKeyBytes)[12..31]). Update these after running generate_cluster_config.py.",
+
+  "istCoinAddress": "1111111111111111111111111111111111111111",
+
+  "accounts": [
+    {
+      "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "depCoinBalance": 1000000,
+      "label": "client-0"
+    },
+    {
+      "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "depCoinBalance": 1000000,
+      "label": "client-1"
+    },
+    {
+      "address": "cccccccccccccccccccccccccccccccccccccccc",
+      "depCoinBalance": 1000000,
+      "label": "client-2"
+    }
+  ],
+
+  "_comment_istCoin": "Initial IST Coin balances (in base units: 1 IST = 100 base units due to 2 decimals). Total must not exceed TOTAL_SUPPLY = 10_000_000_000.",
+  "istCoinBalances": [
+    {
+      "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "balance": 5000000000
+    },
+    {
+      "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "balance": 3000000000
+    },
+    {
+      "address": "cccccccccccccccccccccccccccccccccccccccc",
+      "balance": 2000000000
+    }
+  ],
+
+  "_comment_clientMap": "Maps clientId (from cluster-config.json) to its blockchain address.",
+  "clientAddresses": {
+    "0": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "1": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "2": "cccccccccccccccccccccccccccccccccccccccc"
+  }
+}
