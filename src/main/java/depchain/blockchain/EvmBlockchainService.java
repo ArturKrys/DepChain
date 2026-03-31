@@ -4,6 +4,7 @@ import depchain.tx.AccountStateView;
 import depchain.tx.Transaction;
 import depchain.tx.TransactionCodec;
 import depchain.tx.TransactionReceipt;
+import depchain.tx.TransactionValidator;
 import depchain.tx.TxErrorCode;
 import depchain.util.Log;
 
@@ -60,6 +61,12 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
 
     private final WorldStateManager worldState;
 
+    /** Pending transactions ordered by gasPrice; nonce-safe per account. */
+    private final Mempool mempool = new Mempool();
+
+    /** Optional validator — set by NodeServer after constructing with crypto + key lookup. */
+    private volatile TransactionValidator validator;
+
     /** txId -> receipt, populated after onDecide. */
     private final Map<String, TransactionReceipt> receipts = new ConcurrentHashMap<>();
 
@@ -72,12 +79,14 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
     /** Hash of the last committed block (used for chain linking). */
     private volatile String lastBlockHash = BlockRecord.GENESIS_PREV_HASH;
 
+    /** Persists blocks to disk. */
+    private final BlockStore blockStore = new BlockStore();
+
     /** Called after each decided transaction (by ClientRequestHandler to reply to client). */
     private volatile Consumer<TransactionReceipt> receiptCallback;
 
     /**
      * Called when a value should be proposed to consensus (set by NodeServer).
-     * Kept for compatibility with Stage 1 append path.
      */
     private volatile Consumer<String> proposer;
 
@@ -96,20 +105,19 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
     // -------------------------------------------------------------------------
 
     /**
-     * Initialises world state from the genesis configuration.
+     * Initialises world state from the genesis configuration, then replays any
+     * blocks already persisted on disk so the node resumes from where it left off.
      *
      * <p>Steps:
      * <ol>
      *   <li>Set DepCoin balances for all EOA accounts.
      *   <li>Deploy the IST Coin contract using its creation bytecode.
-     *   <li>Distribute initial IST Coin balances by calling {@code transfer} from the
-     *       genesis deployer to each recipient.
+     *   <li>Distribute initial IST Coin balances.
+     *   <li>Replay persisted blocks (if any) to restore world state after a restart.
      * </ol>
      *
-     * <p>Must be called before the node starts receiving transactions.
-     *
      * @param genesis parsed genesis state
-     * @throws IOException if the ISTCoin bytecode resource cannot be read
+     * @throws IOException if the ISTCoin bytecode resource or block files cannot be read
      * @throws IllegalStateException if the contract deployment fails
      */
     public void initFromGenesis(GenesisState genesis) throws IOException {
@@ -144,6 +152,47 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
 
         blockHeight.set(genesis.getBlockHeight());
         log.info("Genesis initialisation complete. blockHeight={}", blockHeight.get());
+
+        // Replay any blocks already persisted on disk (node restart recovery)
+        recoverFromDisk();
+    }
+
+    /**
+     * Reloads persisted blocks from disk and re-applies their world state.
+     *
+     * <p>Rather than re-executing every transaction (slow), we restore the
+     * account balances and nonces directly from each block's state snapshot,
+     * then reconstruct the in-memory data structures (receipts, blocks list,
+     * blockHeight, lastBlockHash) so the node resumes from the last committed block.
+     */
+    private void recoverFromDisk() throws IOException {
+        List<BlockStore.PersistedBlock> persisted = blockStore.loadAll();
+        if (persisted.isEmpty()) {
+            log.info("No persisted blocks found — starting fresh after genesis.");
+            return;
+        }
+
+        log.info("Recovering {} block(s) from disk…", persisted.size());
+        for (BlockStore.PersistedBlock pb : persisted) {
+            BlockRecord block = pb.getBlock();
+
+            // Restore world state from the snapshot of this block
+            for (Map.Entry<String, WorldStateManager.AccountSnapshot> e : pb.getState().entrySet()) {
+                worldState.setDepCoinBalance(e.getKey(), e.getValue().balance);
+                worldState.setNonce(e.getKey(), e.getValue().nonce);
+            }
+
+            // Rebuild in-memory structures
+            for (TransactionReceipt receipt : block.getReceipts()) {
+                receipts.put(receipt.getTxId(), receipt);
+            }
+            blocks.add(block);
+            blockHeight.set(block.getHeight());
+            lastBlockHash = block.getBlockHash();
+
+            log.info("Recovered block {} (hash={})", block.getHeight(), block.getBlockHash());
+        }
+        log.info("Recovery complete. Resumed at blockHeight={}", blockHeight.get());
     }
 
     private void distributeIstCoin(String recipient, long amount) {
@@ -199,6 +248,11 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
         this.proposer = proposer;
     }
 
+    /** Sets the transaction validator (requires CryptoProvider + publicKey lookup). */
+    public void setValidator(TransactionValidator validator) {
+        this.validator = validator;
+    }
+
     /** Called by ClientRequestHandler to receive receipts and reply to clients. */
     public void setReceiptCallback(Consumer<TransactionReceipt> receiptCallback) {
         this.receiptCallback = receiptCallback;
@@ -206,6 +260,59 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
 
     public String getIstCoinAddress() {
         return istCoinAddress;
+    }
+
+    // -------------------------------------------------------------------------
+    // BlockchainService — Stage 2 submitTransaction
+    // -------------------------------------------------------------------------
+
+    /**
+     * Validates a transaction, inserts it into the mempool, and triggers a consensus proposal.
+     *
+     * @return {@code null} if accepted (result will arrive via receipt callback);
+     *         a REJECTED {@link TransactionReceipt} if the transaction fails validation
+     */
+    @Override
+    public TransactionReceipt submitTransaction(Transaction tx) {
+        if (tx == null) {
+            return null;
+        }
+
+        // 1. Validate (signature, nonce, balance)
+        TransactionValidator v = this.validator;
+        if (v != null) {
+            TransactionValidator.ValidationResult result = v.validate(tx);
+            if (!result.isValid()) {
+                log.info("Rejecting tx {}: {}", tx.getTxId(), result.getReason());
+                return TransactionReceipt.rejected(
+                        tx.getTxId(), result.getError(), 0L, tx.getGasPrice(),
+                        blockHeight.get(), lastBlockHash);
+            }
+        }
+
+        // 2. Check duplicate (already executed or already in mempool)
+        if (receipts.containsKey(tx.getTxId())) {
+            return TransactionReceipt.rejected(
+                    tx.getTxId(), TxErrorCode.DUPLICATE_TRANSACTION, 0L, tx.getGasPrice(),
+                    blockHeight.get(), lastBlockHash);
+        }
+        if (mempool.contains(tx.getTxId())) {
+            return TransactionReceipt.rejected(
+                    tx.getTxId(), TxErrorCode.DUPLICATE_TRANSACTION, 0L, tx.getGasPrice(),
+                    blockHeight.get(), lastBlockHash);
+        }
+
+        // 3. Add to mempool
+        mempool.submit(tx);
+        log.info("tx {} from {} accepted into mempool (size={})", tx.getTxId(), tx.getFrom(), mempool.size());
+
+        // 4. Trigger propose — HotStuffNode::propose is a no-op for non-leaders
+        Consumer<String> p = proposer;
+        if (p != null) {
+            p.accept(TransactionCodec.buildSubmitMessage(tx));
+        }
+
+        return null; // accepted — receipt will arrive via callback after consensus
     }
 
     // -------------------------------------------------------------------------
@@ -262,6 +369,10 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
         // Store receipt
         receipts.put(tx.getTxId(), receipt);
 
+        // Remove executed tx from mempool and prune stale nonces
+        mempool.remove(tx.getTxId());
+        mempool.pruneStale(this);
+
         // Update chain state
         String blockHash = computeBlockHash(prevHash, height, tx.getTxId());
         lastBlockHash = blockHash;
@@ -279,6 +390,13 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
 
         log.info("Block {} committed: txId={}, status={}, gasUsed={}",
                 height, tx.getTxId(), receipt.getStatus(), receipt.getGasUsed());
+
+        // Persist block to disk with current world-state snapshot
+        try {
+            blockStore.persist(block, worldState.getStateSnapshot());
+        } catch (IOException e) {
+            log.warn("Failed to persist block {}: {}", height, e.getMessage());
+        }
 
         // Notify client
         Consumer<TransactionReceipt> cb = receiptCallback;
@@ -360,6 +478,16 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
 
     public List<BlockRecord> getBlocks() {
         return Collections.unmodifiableList(blocks);
+    }
+
+    @Override
+    public String getLastBlockHash() {
+        return lastBlockHash;
+    }
+
+    @Override
+    public long getBlockHeight() {
+        return blockHeight.get();
     }
 
     public long getCurrentBlockHeight() {

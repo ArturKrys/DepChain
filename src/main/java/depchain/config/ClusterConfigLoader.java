@@ -8,10 +8,14 @@ import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -79,6 +83,46 @@ public final class ClusterConfigLoader {
         // localId/privateKey are not used by the current client implementation, so we pass
         // the client id and a null private key.
         return new SystemConfig(n, f, serverNodes, clientId, null);
+    }
+
+    /**
+     * Loads all known public keys (servers + clients) and returns a map of
+     * {@code address → PublicKey} where each address is derived from the public key via
+     * {@code hex(SHA-256(encodedKey)[12..31])}.
+     *
+     * <p>Used by {@code NodeServer} to build the public-key lookup function for
+     * {@link depchain.tx.TransactionValidator}.
+     */
+    public Map<String, PublicKey> loadAllPublicKeysByAddress() throws IOException {
+        ClusterConfigFile file = parseConfig();
+        Map<String, PublicKey> result = new HashMap<>();
+        if (file.servers != null) {
+            for (ClusterNodeEntry e : file.servers) {
+                PublicKey pub = PemKeyLoader.loadPublicKey(Path.of(e.publicKeyPath));
+                result.put(deriveAddress(pub), pub);
+            }
+        }
+        if (file.clients != null) {
+            for (ClusterNodeEntry e : file.clients) {
+                if (e.publicKeyPath != null && !e.publicKeyPath.isBlank()) {
+                    PublicKey pub = PemKeyLoader.loadPublicKey(Path.of(e.publicKeyPath));
+                    result.put(deriveAddress(pub), pub);
+                }
+            }
+        }
+        return result;
+    }
+
+    /** Derives a 40-char hex address from a public key: hex(SHA-256(encoded)[12..31]). */
+    private static String deriveAddress(PublicKey publicKey) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(publicKey.getEncoded());
+            StringBuilder sb = new StringBuilder(40);
+            for (int i = 12; i < 32; i++) sb.append(String.format("%02x", hash[i]));
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new RuntimeException("SHA-256 unavailable", e);
+        }
     }
 
     private ClusterConfigFile parseConfig() throws IOException {

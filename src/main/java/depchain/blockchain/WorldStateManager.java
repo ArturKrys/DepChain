@@ -3,6 +3,8 @@ package depchain.blockchain;
 import depchain.tx.AccountStateView;
 
 import org.apache.tuweni.bytes.Bytes;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.hyperledger.besu.datatypes.Address;
 import org.hyperledger.besu.datatypes.Wei;
 import org.hyperledger.besu.evm.account.MutableAccount;
@@ -100,6 +102,21 @@ public final class WorldStateManager implements AccountStateView {
     }
 
     /**
+     * Sets the nonce for an account directly.
+     * Used during node restart recovery to restore state from a persisted snapshot.
+     */
+    public void setNonce(String address, long nonce) {
+        MutableAccount account = getOrCreate(besuAddress(address));
+        long current = account.getNonce();
+        if (nonce > current) {
+            // increment nonce to reach the target value
+            for (long i = current; i < nonce; i++) {
+                account.incrementNonce();
+            }
+        }
+    }
+
+    /**
      * Transfers DepCoin directly between two accounts (no EVM needed for native transfers).
      * Caller must have already validated that the sender has sufficient balance.
      */
@@ -147,11 +164,13 @@ public final class WorldStateManager implements AccountStateView {
 
         getOrCreate(deployer);
 
-        ExecutionTracer tracer  = new ExecutionTracer(GENESIS_GAS);
-        WorldUpdater    updater = world.updater();
+        ExecutionTracer tracer = new ExecutionTracer(GENESIS_GAS);
 
+        // Use TxWorld so that frame.worldUpdater == txWorld (not a grandchild).
+        // commitWorldState(true) then calls txWorld.commit() → writes into world.
+        TxWorld txWorld = txWorld();
         EVMExecutor.cancun(EvmConfiguration.DEFAULT)
-                .worldUpdater(updater)
+                .worldUpdater(txWorld)
                 .sender(deployer)
                 .receiver(contract)
                 .contract(contract)
@@ -161,12 +180,8 @@ public final class WorldStateManager implements AccountStateView {
                 .ethValue(Wei.ZERO)
                 .messageFrameType(MessageFrame.Type.CONTRACT_CREATION)
                 .tracer(tracer)
-                .commitWorldState(false)
+                .commitWorldState(true)
                 .execute();
-
-        if (tracer.isSuccess()) {
-            updater.commit();
-        }
 
         return new ExecutionResult(tracer.isSuccess(), tracer.getGasUsed(), tracer.getReturnData());
     }
@@ -204,11 +219,11 @@ public final class WorldStateManager implements AccountStateView {
 
         getOrCreate(from);
 
-        ExecutionTracer tracer  = new ExecutionTracer(gasLimit);
-        WorldUpdater    updater = world.updater();
+        ExecutionTracer tracer = new ExecutionTracer(gasLimit);
 
+        TxWorld txWorld = txWorld();
         EVMExecutor.cancun(EvmConfiguration.DEFAULT)
-                .worldUpdater(updater)
+                .worldUpdater(txWorld)
                 .sender(from)
                 .receiver(contract)
                 .contract(contract)
@@ -218,19 +233,75 @@ public final class WorldStateManager implements AccountStateView {
                 .ethValue(Wei.of(value))
                 .messageFrameType(MessageFrame.Type.MESSAGE_CALL)
                 .tracer(tracer)
-                .commitWorldState(false)
+                .commitWorldState(true)
                 .execute();
-
-        if (tracer.isSuccess()) {
-            updater.commit();
-        }
 
         return new ExecutionResult(tracer.isSuccess(), tracer.getGasUsed(), tracer.getReturnData());
     }
 
     // -------------------------------------------------------------------------
+    // State snapshot (for block persistence)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Returns a snapshot of all non-zero EOA accounts: address (40 hex) → {balance, nonce}.
+     * Used by {@link BlockStore} to persist the world state alongside each block.
+     * Contract accounts are included too (balance only; code/storage not snapshotted here).
+     */
+    public Map<String, AccountSnapshot> getStateSnapshot() {
+        Map<String, AccountSnapshot> snapshot = new LinkedHashMap<>();
+        for (var account : world.getTouchedAccounts()) {
+            if (account == null) continue;
+            long balance = account.getBalance().toLong();
+            long nonce   = account.getNonce();
+            if (balance == 0 && nonce == 0) continue; // skip empty accounts
+            String hex = account.getAddress().toUnprefixedHexString();
+            snapshot.put(hex, new AccountSnapshot(balance, nonce));
+        }
+        return snapshot;
+    }
+
+    /** Immutable snapshot of a single account's balance and nonce. */
+    public static final class AccountSnapshot {
+        public final long balance;
+        public final long nonce;
+
+        public AccountSnapshot(long balance, long nonce) {
+            this.balance = balance;
+            this.nonce   = nonce;
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Internal helpers
     // -------------------------------------------------------------------------
+
+    /**
+     * Returns a fresh per-transaction {@link SimpleWorld} whose {@link #updater()}
+     * method returns {@code this} instead of creating a new child.
+     *
+     * <p>Background: {@code EVMExecutor.buildInitialFrame()} always calls
+     * {@code worldUpdater.updater()} to obtain the frame's world updater. The
+     * default {@code SimpleWorld.updater()} creates a <em>child</em> SimpleWorld,
+     * which means state changes end up two levels deep and are never committed back
+     * to the root world state (the frame completer is a no-op in Besu's EVMExecutor).
+     *
+     * <p>By returning {@code this} from {@code updater()}, the frame writes directly
+     * into the per-transaction world. {@code commitWorldState(true)} then calls
+     * {@code txWorld.commit()}, which propagates all changes into the root
+     * {@link #world} via {@code SimpleWorld}'s standard commit mechanism.
+     */
+    private static final class TxWorld extends SimpleWorld {
+        TxWorld(SimpleWorld parent) { super(parent); }
+
+        @Override
+        public WorldUpdater updater() { return this; }
+    }
+
+    /** Creates a fresh per-transaction world rooted at the current root world. */
+    private TxWorld txWorld() {
+        return new TxWorld(world);
+    }
 
     private MutableAccount getOrCreate(Address address) {
         MutableAccount account = world.getAccount(address);
@@ -317,7 +388,11 @@ public final class WorldStateManager implements AccountStateView {
             if (depth == 0) {
                 long remaining  = frame.getRemainingGas();
                 this.gasUsed    = initialGas - remaining;
-                this.returnData = frame.getReturnData();
+                // getOutputData() = what RETURN placed on-wire (function result / runtime code).
+                // getReturnData() = return data of the most recent *sub-call* (empty when there
+                // are no sub-calls), so it is NOT the frame's own output.
+                Bytes output = frame.getOutputData();
+                this.returnData = output.size() > 0 ? output : frame.getReturnData();
                 MessageFrame.State state = frame.getState();
                 this.success    = (state == MessageFrame.State.COMPLETED_SUCCESS
                                 || state == MessageFrame.State.CODE_SUCCESS);

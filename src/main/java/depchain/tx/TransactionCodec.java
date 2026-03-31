@@ -56,11 +56,15 @@ public final class TransactionCodec {
     // -------------------------------------------------------------------------
 
     /** Client -> Server: submit a signed transaction. */
-    public static final String CMD_SUBMIT_TX  = "SUBMIT_TX";
+    public static final String CMD_SUBMIT_TX     = "SUBMIT_TX";
     /** Server -> Client: transaction committed to the chain. */
-    public static final String CMD_COMMITTED  = "COMMITTED";
+    public static final String CMD_COMMITTED     = "COMMITTED";
     /** Server -> Client: transaction rejected before or after consensus. */
-    public static final String CMD_REJECTED   = "REJECTED";
+    public static final String CMD_REJECTED      = "REJECTED";
+    /** Client -> Server: query DepCoin balance for an address. */
+    public static final String CMD_QUERY_BALANCE = "QUERY_BALANCE";
+    /** Server -> Client: balance reply (address + depcoin balance + block hash for verification). */
+    public static final String CMD_BALANCE_REPLY = "BALANCE_REPLY";
 
     // -------------------------------------------------------------------------
     // Gson instance (shared, thread-safe)
@@ -213,6 +217,27 @@ public final class TransactionCodec {
      */
     public static String buildRejectedMessage(TransactionReceipt receipt) {
         return CMD_REJECTED + "\n" + receipt.getTxId() + "\n" + receiptToJson(receipt) + "\n";
+    }
+
+    /**
+     * Builds the QUERY_BALANCE message a client sends to a node.
+     * Format: {@code QUERY_BALANCE\n<address>\n}
+     */
+    public static String buildQueryBalanceMessage(String address) {
+        return CMD_QUERY_BALANCE + "\n" + address + "\n";
+    }
+
+    /**
+     * Builds the BALANCE_REPLY the server sends back.
+     * Format: {@code BALANCE_REPLY\n<address>\n<depCoinBalance>\n<blockHeight>\n<blockHash>\n}
+     *
+     * <p>Including {@code blockHeight} and {@code blockHash} lets the client verify
+     * it is reading from a consistent state and cross-check across multiple nodes.
+     */
+    public static String buildBalanceReplyMessage(String address, long depCoinBalance,
+                                                   long blockHeight, String blockHash) {
+        return CMD_BALANCE_REPLY + "\n" + address + "\n" + depCoinBalance
+                + "\n" + blockHeight + "\n" + blockHash + "\n";
     }
 
     // -------------------------------------------------------------------------
