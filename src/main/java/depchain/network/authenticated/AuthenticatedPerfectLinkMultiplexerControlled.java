@@ -1,0 +1,94 @@
+package depchain.network.authenticated;
+
+import java.net.DatagramPacket;
+
+import depchain.network.Listener;
+import depchain.network.authenticated.AuthenticatedPerfectLinkMultiplexer.HeartbeatReceiver;
+import depchain.util.Log;
+
+public class AuthenticatedPerfectLinkMultiplexerControlled implements Listener {
+    public static final byte HEARTBEAT = 0;
+    public static final byte START_HANDSHAKE = 1;
+    public static final byte FINISH_HANDSHAKE = 2;
+    public static final byte ACK = 3;
+    public static final byte CONSENSUS = 4;
+
+    private final Log log = new Log(AuthenticatedPerfectLinkMultiplexerControlled.class, true);
+
+    private final int nodeId;
+    private final AuthenticatedPerfectLinkControlled authenticatedPerfectLink;
+    private HeartbeatReceiver heartbeatReceiver;
+
+    public AuthenticatedPerfectLinkMultiplexerControlled(AuthenticatedPerfectLinkControlled authenticatedPerfectLink, int nodeId) {
+        this.nodeId = nodeId;
+        this.authenticatedPerfectLink = authenticatedPerfectLink;
+    }
+
+    public void setHeartbeatReceiver(HeartbeatReceiver heartbeatReceiver) {
+        this.heartbeatReceiver = heartbeatReceiver;
+    }
+
+    public void send(int destId, byte[] payload) {
+        try {
+            authenticatedPerfectLink.send(destId, payload);
+        } catch (Exception e) {
+            log.error(e.getMessage());
+        }
+    }
+
+    public void deliver(DatagramPacket packet) {
+        byte[] payload = packet.getData();
+        if (payload == null || payload.length == 0) {
+            log.debug(nodeId, "Received packet has no data");
+            return;
+        }
+
+        byte type = payload[0];
+        if (type == HEARTBEAT) {
+            log.debug(nodeId, "Received HEARTBEAT");
+            
+        } else if (type == START_HANDSHAKE) {
+            log.debug(nodeId, "Received START");
+            byte[] data = new byte[packet.getLength() - 1];
+            System.arraycopy(packet.getData(), 1, data, 0, data.length);
+            packet.setData(data);
+            try {
+                authenticatedPerfectLink.handleStartHandshake(packet);
+            } catch (Exception e) {
+                log.error(e.getMessage());
+            }
+        } else if (type == FINISH_HANDSHAKE) {
+            log.debug(nodeId, "Received FINISH");
+            byte[] data = new byte[packet.getLength() - 1];
+            System.arraycopy(packet.getData(), 1, data, 0, data.length);
+            packet.setData(data);
+            try {
+                authenticatedPerfectLink.handleFinishHandshake(packet);
+            } catch (Exception e) {
+                log.error(e.getMessage());
+            }
+        } else if (type == ACK) {
+            log.debug(nodeId, "Received ACK");
+            byte[] data = new byte[packet.getLength() - 1];
+            System.arraycopy(packet.getData(), 1, data, 0, data.length);
+            packet.setData(data);
+            try {
+                authenticatedPerfectLink.deliverAck(packet);
+                } catch (Exception e) {
+                log.error(e.getMessage());
+            }
+        } else if (type == CONSENSUS) {
+            log.debug(nodeId, "Received MESSAGE");
+            byte[] data = new byte[packet.getLength() - 1];
+            System.arraycopy(packet.getData(), 1, data, 0, data.length);
+            packet.setData(data);
+            try {
+                authenticatedPerfectLink.deliver(packet);
+                } catch (Exception e) {
+                log.error(e.getMessage());
+            }
+        } else {
+            log.debug(nodeId, "Format of received message not recognized");
+        }
+    }
+}

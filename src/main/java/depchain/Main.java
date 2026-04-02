@@ -2,8 +2,8 @@ package depchain;
 
 import depchain.client.DepChainClientLibrary;
 import depchain.config.ClusterConfigLoader;
+import depchain.config.NodeInfo;
 import depchain.config.SystemConfig;
-import depchain.crypto.JavaCryptoProvider;
 import depchain.server.ClientRequestHandler;
 import depchain.server.NodeServer;
 import depchain.util.Log;
@@ -138,14 +138,13 @@ public class Main {
         final SystemConfig config;
         try {
             config = new ClusterConfigLoader(path).loadForServer(serverId);
-        } catch (IOException e) {
+        } catch (Exception e) {
             LOG.error("Failed to load config", e);
             System.exit(1);
             return;
         }
 
-        JavaCryptoProvider crypto = new JavaCryptoProvider();
-        NodeServer server = new NodeServer(config, crypto);
+        NodeServer server = new NodeServer(config);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             LOG.info("Shutdown requested, stopping server {} ...", serverId);
@@ -161,7 +160,7 @@ public class Main {
             return;
         }
 
-        int port = config.getLocalNode().getAddress().getPort();
+        int port = config.getNode().getAddress().getPort();
         LOG.info("Server {} started (port {}). Press Ctrl+C to stop.", serverId, port);
         if (debug) {
             LOG.debug("Server {} config: n={}, f={}, members={}", serverId, config.getN(), config.getF(), config.getMembers().size());
@@ -191,7 +190,7 @@ public class Main {
             LOG.error("Failed to load client config", e);
             System.exit(1);
             return;
-        } catch (IllegalArgumentException e) {
+        } catch (Exception e) {
             LOG.error(e.getMessage());
             System.exit(1);
             return;
@@ -199,14 +198,14 @@ public class Main {
 
         // For now we use node 0 as the initial leader to send client requests to.
         // NOTE: CHANGE THIS LATER
-        Optional<depchain.config.NodeInfo> leaderOpt = config.getById(0);
-        if (leaderOpt.isEmpty()) {
+        NodeInfo leaderOpt = config.getById(0);
+        if (leaderOpt == null) {
             LOG.error("Leader node with id 0 not found in configuration");
             System.exit(1);
             return;
         }
 
-        InetSocketAddress leaderAddr = leaderOpt.get().getAddress();
+        InetSocketAddress leaderAddr = leaderOpt.getAddress();
         String host = leaderAddr.getHostString();
         int clientPort = leaderAddr.getPort() + ClientRequestHandler.CLIENT_PORT_OFFSET;
 

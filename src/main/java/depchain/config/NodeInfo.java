@@ -1,24 +1,18 @@
 package depchain.config;
 
 import java.net.InetSocketAddress;
+
 import java.security.PublicKey;
 
-/**
- * Static description of a blockchain member.
- *
- * This follows the structure suggested in the project notes:
- * id, host/port, and public key.
- */
 public class NodeInfo {
-
     private final int id;
     private final InetSocketAddress address;
-    private final PublicKey publicKey;
+    private final PublicKey pubKey;
 
-    public NodeInfo(int id, InetSocketAddress address, PublicKey publicKey) {
+    public NodeInfo(int id, InetSocketAddress address, PublicKey pubKey) {
         this.id = id;
         this.address = address;
-        this.publicKey = publicKey;
+        this.pubKey = pubKey;
     }
 
     public int getId() {
@@ -30,7 +24,10 @@ public class NodeInfo {
     }
 
     public PublicKey getPublicKey() {
-        return publicKey;
+        return pubKey;
+    }
+
+    public String addressToString() {
+        return address.getHostName() + ":" + address.getPort();
     }
 }
-

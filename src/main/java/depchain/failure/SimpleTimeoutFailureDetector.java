@@ -1,21 +1,21 @@
 package depchain.failure;
 
-import depchain.config.NodeInfo;
-import depchain.config.SystemConfig;
-import depchain.network.AplMultiplexer;
-
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * Simple timeout-based failure detector. Heartbeats + timeout → suspect.
- * A simple timeout-based failure detector is sufficient for crash faults.
- */
-public class SimpleTimeoutFailureDetector implements FailureDetector, AplMultiplexer.HeartbeatReceiver {
+import depchain.config.NodeInfo;
+import depchain.config.SystemConfig;
+
+import depchain.network.authenticated.AuthenticatedPerfectLinkMultiplexer;
+
+import depchain.util.Log;
+
+public class SimpleTimeoutFailureDetector implements FailureDetector, AuthenticatedPerfectLinkMultiplexer.HeartbeatReceiver {
+    private final Log log = new Log(SimpleTimeoutFailureDetector.class, false);
 
     private final SystemConfig config;
-    private final AplMultiplexer multiplexer;
+    private final AuthenticatedPerfectLinkMultiplexer multiplexer;
     private final long heartbeatIntervalMs;
     private final long timeoutMs;
 
@@ -32,49 +32,40 @@ public class SimpleTimeoutFailureDetector implements FailureDetector, AplMultipl
     private ScheduledFuture<?> heartbeatTask;
     private ScheduledFuture<?> checkTask;
 
-    public SimpleTimeoutFailureDetector(SystemConfig config,
-                                       AplMultiplexer multiplexer,
-                                       long heartbeatIntervalMs,
-                                       long timeoutMs) {
+    public SimpleTimeoutFailureDetector(SystemConfig config, AuthenticatedPerfectLinkMultiplexer multiplexer, long heartbeatIntervalMs, long timeoutMs) {
         this.config = Objects.requireNonNull(config);
         this.multiplexer = Objects.requireNonNull(multiplexer);
         this.heartbeatIntervalMs = heartbeatIntervalMs;
         this.timeoutMs = timeoutMs;
     }
 
-    @Override
     public void start() {
         if (!running.compareAndSet(false, true)) return;
         long now = System.currentTimeMillis();
         for (NodeInfo m : config.getMembers()) {
-            if (m.getId() != config.getLocalId()) {
+            if (m.getId() != config.getId()) {
                 lastReceivedTime.put(m.getId(), now); // assume alive initially
             }
         }
-        heartbeatTask = scheduler.scheduleAtFixedRate(
-                this::sendHeartbeats,
-                heartbeatIntervalMs,
-                heartbeatIntervalMs,
-                TimeUnit.MILLISECONDS
-        );
-        checkTask = scheduler.scheduleAtFixedRate(
-                this::checkTimeouts,
-                500,
-                500,
-                TimeUnit.MILLISECONDS
-        );
+        heartbeatTask = scheduler.scheduleAtFixedRate(() ->
+            {
+                try {
+                    this.sendHeartbeats();
+                } catch (Exception e) {
+                    
+                }
+            }, heartbeatIntervalMs, heartbeatIntervalMs, TimeUnit.MILLISECONDS);
+        checkTask = scheduler.scheduleAtFixedRate(this::checkTimeouts, 5000, 5000, TimeUnit.MILLISECONDS);
     }
 
-    @Override
     public void stop() {
         if (!running.compareAndSet(true, false)) return;
         if (heartbeatTask != null) heartbeatTask.cancel(false);
         if (checkTask != null) checkTask.cancel(false);
     }
 
-    @Override
     public void onHeartbeatFrom(int nodeId) {
-        if (nodeId == config.getLocalId()) return;
+        if (nodeId == config.getId()) return;
         long now = System.currentTimeMillis();
         boolean wasSuspected = suspected.remove(nodeId);
         lastReceivedTime.put(nodeId, now);
@@ -83,22 +74,19 @@ public class SimpleTimeoutFailureDetector implements FailureDetector, AplMultipl
         }
     }
 
-    @Override
     public boolean isSuspected(int nodeId) {
         return suspected.contains(nodeId);
     }
 
-    @Override
     public Set<Integer> getSuspected() {
         return Set.copyOf(suspected);
     }
 
-    @Override
     public void addListener(Listener listener) {
         listeners.add(Objects.requireNonNull(listener));
     }
 
-    private void sendHeartbeats() {
+    private void sendHeartbeats() throws Exception {
         if (!running.get()) return;
         multiplexer.sendHeartbeatToAll();
     }
@@ -109,7 +97,7 @@ public class SimpleTimeoutFailureDetector implements FailureDetector, AplMultipl
         boolean changed = false;
         for (NodeInfo m : config.getMembers()) {
             int id = m.getId();
-            if (id == config.getLocalId()) continue;
+            if (id == config.getId()) continue;
             Long last = lastReceivedTime.get(id);
             if (last == null || (now - last) > timeoutMs) {
                 if (suspected.add(id)) {
