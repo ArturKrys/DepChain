@@ -185,13 +185,53 @@ See `DEMO_STAGE2_CLIENT_COMMANDS.md` for a full zero-surprise runbook. Quick ref
 
 ```bash
 # Check DepCoin balance
-mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=balance 127.0.0.1 19001 <address>"
+mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19001 balance <CLIENT0>"
 
 # Transfer DepCoin
-mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=transfer 127.0.0.1 19001 <to-address> <amount>"
+mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19001 transfer <CLIENT0> <PEER> 1000 0 1 21000 config/keys/clients/client-0/private.pem"
 
 # Transfer IST Coin
-mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=ist-transfer 127.0.0.1 19001 <to-address> <amount>"
+mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19001 ist-transfer <IST> <CLIENT0> <PEER> 500 1 1 200000 config/keys/clients/client-0/private.pem"
+
+# Approve IST allowance
+mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19001 ist-approve <IST> <CLIENT0> <PEER> 250 2 1 200000 config/keys/clients/client-0/private.pem"
+```
+
+### Example:
+
+Assuming:
+- `CLIENT0 = ab65ee08660fe5b869c44bbaeab3eaa4f3508c96`
+- `PEER = 0123456789abcdef0123456789abcdef01234567` (new temporary receiver)
+- `IST = 1111111111111111111111111111111111111111`
+- node0 client port: `19000` (node0 server port 9000 + 10000)
+- private key: `config/keys/clients/client-0/private.pem`
+
+```bash
+# Step 1: Generate keys + config + genesis
+python scripts/generate_cluster_config.py -n 4 -c 1 --base-port 9000
+
+# Step 2: Compile
+mvn clean install
+
+# Step 3: Start 4 servers (each in own terminal)
+mvn exec:java "-Dexec.mainClass=depchain.Main" "-Dexec.args=server 0"
+mvn exec:java "-Dexec.mainClass=depchain.Main" "-Dexec.args=server 1"
+mvn exec:java "-Dexec.mainClass=depchain.Main" "-Dexec.args=server 2"
+mvn exec:java "-Dexec.mainClass=depchain.Main" "-Dexec.args=server 3"
+
+# Step 4: run client operations
+mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 balance ab65ee08660fe5b869c44bbaeab3eaa4f3508c96"
+
+mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 transfer ab65ee08660fe5b869c44bbaeab3eaa4f3508c96 0123456789abcdef0123456789abcdef01234567 1000 0 1 21000 config/keys/clients/client-0/private.pem"
+
+mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 balance ab65ee08660fe5b869c44bbaeab3eaa4f3508c96"
+
+mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 ist-transfer 1111111111111111111111111111111111111111 ab65ee08660fe5b869c44bbaeab3eaa4f3508c96 0123456789abcdef0123456789abcdef01234567 500 1 1 200000 config/keys/clients/client-0/private.pem"
+
+mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 ist-approve 1111111111111111111111111111111111111111 ab65ee08660fe5b869c44bbaeab3eaa4f3508c96 0123456789abcdef0123456789abcdef01234567 250 2 1 200000 config/keys/clients/client-0/private.pem"
+
+# Step 5: verify with balance again
+mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 balance ab65ee08660fe5b869c44bbaeab3eaa4f3508c96"
 ```
 
 ---

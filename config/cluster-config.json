@@ -7,29 +7,29 @@
       "id": 0,
       "host": "127.0.0.1",
       "port": 9000,
-      "publicKeyPath": "config\\keys\\nodes\\node-0\\public.pem",
-      "privateKeyPath": "config\\keys\\nodes\\node-0\\private.pem"
+      "publicKeyPath": "config/keys/nodes/node-0/public.pem",
+      "privateKeyPath": "config/keys/nodes/node-0/private.pem"
     },
     {
       "id": 1,
       "host": "127.0.0.1",
       "port": 9001,
-      "publicKeyPath": "config\\keys\\nodes\\node-1\\public.pem",
-      "privateKeyPath": "config\\keys\\nodes\\node-1\\private.pem"
+      "publicKeyPath": "config/keys/nodes/node-1/public.pem",
+      "privateKeyPath": "config/keys/nodes/node-1/private.pem"
     },
     {
       "id": 2,
       "host": "127.0.0.1",
       "port": 9002,
-      "publicKeyPath": "config\\keys\\nodes\\node-2\\public.pem",
-      "privateKeyPath": "config\\keys\\nodes\\node-2\\private.pem"
+      "publicKeyPath": "config/keys/nodes/node-2/public.pem",
+      "privateKeyPath": "config/keys/nodes/node-2/private.pem"
     },
     {
       "id": 3,
       "host": "127.0.0.1",
       "port": 9003,
-      "publicKeyPath": "config\\keys\\nodes\\node-3\\public.pem",
-      "privateKeyPath": "config\\keys\\nodes\\node-3\\private.pem"
+      "publicKeyPath": "config/keys/nodes/node-3/public.pem",
+      "privateKeyPath": "config/keys/nodes/node-3/private.pem"
     }
   ],
   "clients": [
@@ -37,8 +37,8 @@
       "id": 0,
       "host": "127.0.0.1",
       "port": 9004,
-      "publicKeyPath": "config\\keys\\clients\\client-0\\public.pem",
-      "privateKeyPath": "config\\keys\\clients\\client-0\\private.pem"
+      "publicKeyPath": "config/keys/clients/client-0/public.pem",
+      "privateKeyPath": "config/keys/clients/client-0/private.pem"
     }
   ]
 }
