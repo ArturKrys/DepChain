@@ -30,7 +30,7 @@ class EvmBlockchainServiceErrorPathTest {
     }
 
     @Test
-    void submitTransactionRejectsDuplicateAlreadyInMempool() {
+    void submitTransactionIdempotentWhileStillInMempool() {
         EvmBlockchainService svc = new EvmBlockchainService();
         Transaction tx = tx(ALICE, BOB, 0L, 1L, 21_000L);
 
@@ -38,9 +38,7 @@ class EvmBlockchainServiceErrorPathTest {
         assertNull(first, "first submit should be accepted asynchronously");
 
         TransactionReceipt second = svc.submitTransaction(tx);
-        assertNotNull(second);
-        assertEquals(TransactionReceipt.Status.REJECTED, second.getStatus());
-        assertEquals(TxErrorCode.DUPLICATE_TRANSACTION, second.getErrorCode());
+        assertNull(second, "re-submit while pending must be idempotent (UDP retries)");
     }
 
     @Test

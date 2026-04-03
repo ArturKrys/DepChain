@@ -50,6 +50,7 @@ public final class AbiEncoder {
     private static final byte[] SEL_APPROVE           = hexToBytes("095ea7b3"); // approve(address,uint256)
     private static final byte[] SEL_TRANSFER_FROM     = hexToBytes("23b872dd"); // transferFrom(address,address,uint256)
     private static final byte[] SEL_TOTAL_SUPPLY      = hexToBytes("18160ddd"); // totalSupply()
+    private static final byte[] SEL_DECIMALS          = hexToBytes("313ce567"); // decimals()
     private static final byte[] SEL_INCREASE_ALLOWANCE = hexToBytes("39509351"); // increaseAllowance(address,uint256)
     private static final byte[] SEL_DECREASE_ALLOWANCE = hexToBytes("a457c2d7"); // decreaseAllowance(address,uint256)
 
@@ -100,6 +101,20 @@ public final class AbiEncoder {
     /**
      * Encodes an {@code increaseAllowance(address spender, uint256 addedValue)} call.
      */
+    /**
+     * Encodes a {@code totalSupply()} view call (no arguments).
+     */
+    public static Bytes encodeTotalSupply() {
+        return Bytes.wrap(SEL_TOTAL_SUPPLY);
+    }
+
+    /**
+     * Encodes a {@code decimals()} view call (no arguments).
+     */
+    public static Bytes encodeDecimals() {
+        return Bytes.wrap(SEL_DECIMALS);
+    }
+
     public static Bytes encodeIncreaseAllowance(String spender, long addedValue) {
         return encodeAddressUint256(SEL_INCREASE_ALLOWANCE, spender, addedValue);
     }

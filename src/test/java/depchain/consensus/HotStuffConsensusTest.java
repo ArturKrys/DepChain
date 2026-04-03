@@ -1,176 +1,215 @@
-// TODO
-// package depchain.consensus;
+package depchain.consensus;
 
-// import depchain.config.SystemConfig;
-// import depchain.crypto.JavaCryptoProvider;
-// import depchain.server.NodeServer;
-// import depchain.simulator.ByzantineBehavior;
-// import depchain.simulator.NetworkSimulator;
-// import org.junit.jupiter.api.AfterEach;
-// import org.junit.jupiter.api.Test;
+import depchain.config.SystemConfig;
+import depchain.network.NetworkController;
+import depchain.server.NodeServer;
+import depchain.simulator.ByzantineBehavior;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
-// import java.util.ArrayList;
-// import java.util.List;
-// import java.util.concurrent.CountDownLatch;
-// import java.util.concurrent.TimeUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
-// import static org.junit.jupiter.api.Assertions.assertEquals;
-// import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-// /**
-//  * Basic HotStuff consensus test — no faults, all nodes correct.
-//  * Intrusive test: one Byzantine (SILENT) node; quorum 2f+1 still decides.
-//  */
-// class HotStuffConsensusTest {
+/**
+ * Basic HotStuff consensus tests.
+ * Uses real UDP networking on loopback so they require several seconds to complete.
+ */
+class HotStuffConsensusTest {
 
-//     private static final int BASE_PORT = 12000;
-//     private static final int NODES = 4;
-//     private final List<NodeServer> servers = new ArrayList<>();
+    private static final int BASE_PORT = 12000;
+    private static final int NODES = 4;
+    private final List<NodeServer> servers = new ArrayList<>();
 
-//     @AfterEach
-//     void tearDown() {
-//         for (NodeServer s : servers) {
-//             s.shutdown();
-//         }
-//         servers.clear();
-//     }
+    @AfterEach
+    void tearDown() {
+        for (NodeServer s : servers) {
+            s.shutdown();
+        }
+        servers.clear();
+    }
 
-//     @Test
-//     void allNodesDecideSameValue() throws Exception {
-//         List<SystemConfig> configs = SystemConfig.createDemoConfigsWithKeys(NODES, BASE_PORT);
+    @Test
+    void allNodesDecideSameValue() throws Exception {
+        List<SystemConfig> configs = SystemConfig.createDemoConfigsWithKeys(NODES, BASE_PORT);
 
-//         for (int i = 0; i < NODES; i++) {
-//             NodeServer server = new NodeServer(configs.get(i));
-//             server.start();
-//             servers.add(server);
-//         }
+        for (int i = 0; i < NODES; i++) {
+            NodeServer server = new NodeServer(configs.get(i));
+            server.start();
+            servers.add(server);
+        }
 
-//         // View 0 leader is node 0; propose from leader
-//         servers.get(0).getHotStuffNode().propose("hello");
+        // View 1 leader: Math.floorMod(1, 4) = node 1
+        int leaderId = Math.floorMod(1, NODES);
+        servers.get(leaderId).getHotStuffNode().propose("hello");
 
-//         // Wait for decision (three phases + network)
-//         awaitDecided(servers, "hello", 10);
+        awaitDecided(servers, "hello", 15);
 
-//         for (NodeServer s : servers) {
-//             assertEquals(1, s.getBlockchainService().getAll().size());
-//             assertEquals("hello", s.getBlockchainService().getAll().get(0));
-//         }
-//     }
+        for (NodeServer s : servers) {
+            assertEquals(1, s.getBlockchainService().getAll().size());
+            assertEquals("hello", s.getBlockchainService().getAll().get(0));
+        }
+    }
 
-//     @Test
-//     void twoProposalsTwoDecisions() throws Exception {
-//         List<SystemConfig> configs = SystemConfig.createDemoConfigsWithKeys(NODES, BASE_PORT + 10);
+    @Test
+    void twoProposalsTwoDecisions() throws Exception {
+        List<SystemConfig> configs = SystemConfig.createDemoConfigsWithKeys(NODES, BASE_PORT + 10);
 
-//         for (int i = 0; i < NODES; i++) {
-//             NodeServer server = new NodeServer(configs.get(i));
-//             server.start();
-//             servers.add(server);
-//         }
+        for (int i = 0; i < NODES; i++) {
+            NodeServer server = new NodeServer(configs.get(i));
+            server.start();
+            servers.add(server);
+        }
 
-//         servers.get(0).getHotStuffNode().propose("first");
-//         awaitDecided(servers, "first", 10);
+        int leader1 = Math.floorMod(1, NODES); // view 1 leader
+        int leader2 = Math.floorMod(2, NODES); // view 2 leader
 
-//         servers.get(1).getHotStuffNode().propose("second"); // view 1 leader is node 1
-//         awaitDecided(servers, "second", 10);
+        servers.get(leader1).getHotStuffNode().propose("first");
+        awaitDecided(servers, "first", 15);
 
-//         for (NodeServer s : servers) {
-//             List<String> log = s.getBlockchainService().getAll();
-//             assertEquals(2, log.size());
-//             assertEquals("first", log.get(0));
-//             assertEquals("second", log.get(1));
-//         }
-//     }
+        servers.get(leader2).getHotStuffNode().propose("second");
+        awaitDecided(servers, "second", 15);
 
-//     /** Intrusive: one node is SILENT (all its messages dropped). With n=5, silence node 4; view 0 leader is node 0, and a quorum still forms so consensus decides. */
-//     @Test
-//     void consensusWithOneSilentByzantineNode() throws Exception {
-//         int n = 5;
-//         List<SystemConfig> configs = SystemConfig.createDemoConfigsWithKeys(n, BASE_PORT + 20);
-//         NetworkSimulator simulator = new NetworkSimulator();
-//         ByzantineBehavior.SILENT.apply(simulator, 4); // node 4 sends nothing; view 0 leader 0 gets votes from 1,2,3
+        for (NodeServer s : servers) {
+            List<String> decided = s.getBlockchainService().getAll();
+            assertEquals(2, decided.size());
+            assertEquals("first", decided.get(0));
+            assertEquals("second", decided.get(1));
+        }
+    }
 
-//         for (int i = 0; i < n; i++) {
-//             NodeServer server = new NodeServer(configs.get(i));
-//             server.setNetworkSimulator(simulator);
-//             server.start();
-//             servers.add(server);
-//         }
+    /**
+     * One Byzantine (SILENT) node — node 3 sends nothing.
+     * With n=4, f=1, quorum=3: nodes 0,1,2 form the quorum.
+     * View-1 leader is node 1; it should still decide with votes from 0 and 2.
+     */
+    @Test
+    void consensusWithOneSilentByzantineNode() throws Exception {
+        final int N = 4;
+        final int PORT = BASE_PORT + 20;
+        List<SystemConfig> configs = SystemConfig.createDemoConfigsWithKeys(N, PORT);
 
-//         servers.get(0).getHotStuffNode().propose("hello");
-//         awaitDecided(servers, "hello", 20);
+        NetworkController simulator = new NetworkController();
+        ByzantineBehavior.SILENT.apply(simulator, 3); // node 3 is Byzantine (SILENT)
 
-//         for (NodeServer s : servers) {
-//             assertEquals(1, s.getBlockchainService().getAll().size());
-//             assertEquals("hello", s.getBlockchainService().getAll().get(0));
-//         }
-//         assertTrue(simulator.getDroppedCount() > 0, "Simulator should have dropped some messages from node 4");
-//     }
+        for (int i = 0; i < N; i++) {
+            NodeServer server = new NodeServer(configs.get(i));
+            server.setNetworkSimulator(simulator);
+            server.start();
+            servers.add(server);
+        }
 
-//     /** Intrusive: change message delivery — 40% drop from node 2 to leader 0; Stubborn Link retries ensure quorum. */
-//     @Test
-//     void consensusWithMessageLoss() throws Exception {
-//         List<SystemConfig> configs = SystemConfig.createDemoConfigsWithKeys(NODES, BASE_PORT + 30);
-//         NetworkSimulator simulator = new NetworkSimulator();
-//         simulator.setDropRate(2, 0, 0.4);
+        // View-1 leader is node 1: propose there
+        int leaderId = Math.floorMod(1, N);
+        servers.get(leaderId).getHotStuffNode().propose("byzantine-silent");
 
-//         for (int i = 0; i < NODES; i++) {
-//             NodeServer server = new NodeServer(configs.get(i));
-//             server.setNetworkSimulator(simulator);
-//             server.start();
-//             servers.add(server);
-//         }
+        // Only nodes 0,1,2 are expected to decide (node 3 is silent/faulty)
+        awaitDecided(servers.subList(0, 3), "byzantine-silent", 20);
 
-//         servers.get(0).getHotStuffNode().propose("msg-loss-value");
-//         awaitDecided(servers, "msg-loss-value", 20);
+        for (int i = 0; i < 3; i++) {
+            assertTrue(servers.get(i).getBlockchainService().getAll().contains("byzantine-silent"),
+                    "Node " + i + " should have decided");
+        }
+    }
 
-//         for (NodeServer s : servers) {
-//             assertEquals(1, s.getBlockchainService().getAll().size());
-//             assertEquals("msg-loss-value", s.getBlockchainService().getAll().get(0));
-//         }
-//         assertTrue(simulator.getDroppedCount() > 0, "Simulator should have dropped some messages");
-//     }
+    /**
+     * Simulated loss on the link from node 2 to the view-1 leader (node 1).
+     * {@link depchain.network.NetworkController} applies drop on both send and deliver
+     * for that pair, so the per-attempt success rate is ~(1-r)^2; keep r moderate so
+     * Stubborn Link retransmissions finish within the test budget.
+     */
+    @Test
+    void consensusWithMessageLoss() throws Exception {
+        final int N = 4;
+        final int PORT = BASE_PORT + 30;
+        List<SystemConfig> configs = SystemConfig.createDemoConfigsWithKeys(N, PORT);
 
-//     /** Intrusive: leader (node 0) is SILENT; FD suspects, view changes to 1; node 1 proposes; nodes 1,2,3,4 decide (node 0 stays in view 0). */
-//     @Test
-//     void consensusWithLeaderSilentViewChange() throws Exception {
-//         int n = 5;
-//         List<SystemConfig> configs = SystemConfig.createDemoConfigsWithKeys(n, BASE_PORT + 40);
-//         NetworkSimulator simulator = new NetworkSimulator();
-//         ByzantineBehavior.SILENT.apply(simulator, 0);
+        NetworkController simulator = new NetworkController();
+        simulator.setDropRate(2, 1, 0.22);
 
-//         for (int i = 0; i < n; i++) {
-//             NodeServer server = new NodeServer(configs.get(i));
-//             server.setNetworkSimulator(simulator);
-//             server.start();
-//             servers.add(server);
-//         }
+        for (int i = 0; i < N; i++) {
+            NodeServer server = new NodeServer(configs.get(i));
+            server.setNetworkSimulator(simulator);
+            server.start();
+            servers.add(server);
+        }
 
-//         Thread.sleep(3500); // FD timeout 2s: nodes 1,2,3,4 suspect 0 and advance to view 1; quorum 3 from 2,3,4
-//         servers.get(1).getHotStuffNode().propose("after-view-change");
-//         List<NodeServer> correctNodes = servers.subList(1, n); // nodes 1,2,3,4 (node 0 may never leave view 0)
-//         awaitDecided(correctNodes, "after-view-change", 25);
+        // View-1 leader is node 1
+        servers.get(Math.floorMod(1, N)).getHotStuffNode().propose("message-loss");
 
-//         for (int i = 1; i < n; i++) {
-//             NodeServer s = servers.get(i);
-//             assertEquals(1, s.getBlockchainService().getAll().size());
-//             assertEquals("after-view-change", s.getBlockchainService().getAll().get(0));
-//         }
-//     }
+        awaitDecided(servers, "message-loss", 45);
 
-//     private static void awaitDecided(List<NodeServer> servers, String value, int timeoutSeconds) throws InterruptedException {
-//         CountDownLatch done = new CountDownLatch(servers.size());
-//         for (NodeServer s : servers) {
-//             new Thread(() -> {
-//                 try {
-//                     while (!s.getBlockchainService().getAll().contains(value)) {
-//                         Thread.sleep(50);
-//                     }
-//                     done.countDown();
-//                 } catch (InterruptedException e) {
-//                     Thread.currentThread().interrupt();
-//                 }
-//             }).start();
-//         }
-//         assertTrue(done.await(timeoutSeconds, TimeUnit.SECONDS), "All nodes should decide " + value);
-//     }
-// }
+        for (NodeServer s : servers) {
+            assertTrue(s.getBlockchainService().getAll().contains("message-loss"),
+                    "All nodes should decide despite simulated message loss");
+        }
+
+        assertTrue(simulator.getDroppedCount() > 0, "Simulator should have dropped some messages");
+    }
+
+    /**
+     * View-1 leader (node 1) is SILENT — the failure detector suspects it and
+     * nodes advance to view 2 (leader: node 2). Node 2 then proposes and decides.
+     *
+     * <p>n=5 so f=1, quorum=3. FD checkTimeouts runs every 5 s so we sleep ≥ 6 s
+     * to ensure suspicion fires before we propose on the view-2 leader.
+     */
+    @Test
+    void consensusWithLeaderSilentViewChange() throws Exception {
+        final int N = 5;
+        final int PORT = BASE_PORT + 40;
+        List<SystemConfig> configs = SystemConfig.createDemoConfigsWithKeys(N, PORT);
+
+        NetworkController simulator = new NetworkController();
+        // Silence node 1 (view-1 leader: Math.floorMod(1,5)=1)
+        ByzantineBehavior.SILENT.apply(simulator, 1);
+
+        for (int i = 0; i < N; i++) {
+            NodeServer server = new NodeServer(configs.get(i));
+            server.setNetworkSimulator(simulator);
+            server.start();
+            servers.add(server);
+        }
+
+        // Wait for FD to detect the silent leader (checkTimeouts interval = 5 s)
+        Thread.sleep(6500);
+
+        // View-2 leader is node Math.floorMod(2,5)=2 — propose there
+        servers.get(Math.floorMod(2, N)).getHotStuffNode().propose("after-view-change");
+
+        // Nodes 0, 2, 3, 4 (correct nodes) should decide; node 1 may not (it is the SILENT node)
+        List<NodeServer> correctNodes = new ArrayList<>();
+        for (int i = 0; i < N; i++) {
+            if (i != 1) correctNodes.add(servers.get(i));
+        }
+        awaitDecided(correctNodes, "after-view-change", 30);
+
+        for (NodeServer s : correctNodes) {
+            assertTrue(s.getBlockchainService().getAll().contains("after-view-change"),
+                    "Correct nodes should decide after view change");
+        }
+    }
+
+    private static void awaitDecided(List<NodeServer> nodes, String value, int timeoutSeconds)
+            throws InterruptedException {
+        CountDownLatch done = new CountDownLatch(nodes.size());
+        for (NodeServer s : nodes) {
+            new Thread(() -> {
+                try {
+                    while (!s.getBlockchainService().getAll().contains(value)) {
+                        Thread.sleep(50);
+                    }
+                    done.countDown();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }).start();
+        }
+        assertTrue(done.await(timeoutSeconds, TimeUnit.SECONDS),
+                "All nodes should decide '" + value + "' within " + timeoutSeconds + "s");
+    }
+}

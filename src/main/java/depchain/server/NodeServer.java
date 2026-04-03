@@ -2,14 +2,26 @@ package depchain.server;
 
 import java.io.IOException;
 
+import java.net.InetSocketAddress;
 import java.net.SocketException;
+import java.security.PublicKey;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import depchain.blockchain.BlockchainService;
+import depchain.blockchain.EvmBlockchainService;
+import depchain.blockchain.GenesisLoader;
+import depchain.blockchain.GenesisState;
 import depchain.blockchain.InMemoryBlockchainService;
+import depchain.config.NodeInfo;
 import depchain.config.SystemConfig;
+import depchain.crypto.CryptoProvider;
+import depchain.crypto.JavaCryptoProvider;
+import depchain.tx.TransactionValidator;
 
 import depchain.hotstuff.ClientRequest;
 import depchain.hotstuff.HotStuffNode;
@@ -49,11 +61,42 @@ public class NodeServer {
     }
 
     public void start() throws SocketException, IOException {
-        if (this.controller != null) {
-            log.warn("NetworkController simulation is currently ignored in NodeServer startup; using normal network stack.");
-        }
+        final EvmBlockchainService evmServiceRef;
+        /*
+         * Cluster deployments (cluster-config.json with client keys) use the full Stage 2 EVM service.
+         * In-process demos and HotStuff JUnit tests use SystemConfig.createDemoConfigsWithKeys() with no
+         * clients — keep the lightweight append-only service so nodes start quickly and consensus tests
+         * do not time out while each node runs Besu genesis IST deploy sequentially.
+         */
+        if (config.getClients().isEmpty()) {
+            this.blockchainService = new InMemoryBlockchainService();
+            evmServiceRef = null;
+            log.info(config.getId(), "Using in-memory blockchain (no registered clients).");
+        } else {
+            EvmBlockchainService evmService = new EvmBlockchainService();
+            try {
+                GenesisState genesis = GenesisLoader.loadDefault();
+                evmService.initFromGenesis(genesis);
+                log.info(config.getId(), "Genesis initialised (blockHeight={})", genesis.getBlockHeight());
+            } catch (Exception e) {
+                log.warn(config.getId(), "Genesis init failed ({}); node starts without genesis state", e.getMessage());
+            }
 
-        this.blockchainService = new InMemoryBlockchainService();
+            Map<String, PublicKey> addrToKey = new HashMap<>();
+            for (NodeInfo client : config.getClients()) {
+                PublicKey pk = client.getPublicKey();
+                if (pk != null) {
+                    String addr = GenesisLoader.deriveAddress(pk);
+                    addrToKey.put(addr, pk);
+                    log.info(config.getId(), "Registered client address: {}", addr);
+                }
+            }
+
+            CryptoProvider crypto = new JavaCryptoProvider();
+            evmService.setValidator(new TransactionValidator(crypto, addrToKey::get, evmService));
+            this.blockchainService = evmService;
+            evmServiceRef = evmService;
+        }
 
         AtomicReference<AuthenticatedPerfectLinkMultiplexer> muxRef = new AtomicReference<>();
         AtomicReference<HotStuffNode> hotStuffRef = new AtomicReference<>();
@@ -62,21 +105,15 @@ public class NodeServer {
         ConsensusNetwork consensusNetwork = new ConsensusNetwork() {
             @Override
             public void deliver(depchain.config.NodeInfo src, byte[] payload) {
-                // log.debug(config.getId(), "RECEIVED");
                 if (payload == null || payload.length == 0) {
                     return;
                 }
-                
-                if (payload[0] == AuthenticatedPerfectLinkMultiplexer.HEARTBEAT) {
-                    SimpleTimeoutFailureDetector fd = fdRef.get();
-                    if (fd != null) {
-                        fd.onHeartbeatFrom(src.getId());
-                    }
-                    return;
-                }
-                
+                // Note: heartbeat packets are dispatched by the multiplexer directly to
+                // SimpleTimeoutFailureDetector.onHeartbeatFrom() and never reach this
+                // callback. Do NOT inspect payload[0] for HEARTBEAT here — HotStuff
+                // NORMAL messages also start with byte 0 and would be dropped wrongly.
                 HotStuffNode hs = hotStuffRef.get();
-                log.debug(config.getId(), "RECEIVED");
+                log.debug(config.getId(), "RECEIVED consensus msg from node {}", src.getId());
                 if (hs != null) {
                     hs.deliver(src, payload);
                 }
@@ -97,6 +134,16 @@ public class NodeServer {
                 config,
                 consensusNetwork);
 
+        // Wire in the NetworkController (if set) so drop/delay rules apply at the FairLossLink level.
+        if (this.controller != null) {
+            Map<InetSocketAddress, Integer> addrToIdMap = new HashMap<>();
+            for (depchain.config.NodeInfo member : config.getMembers()) {
+                addrToIdMap.put(member.getAddress(), member.getId());
+            }
+            this.authenticatedPerfectLink.fairLossLink.setController(this.controller, addrToIdMap);
+            log.warn("NetworkController wired: drop/delay rules are active.");
+        }
+
         AuthenticatedPerfectLinkMultiplexer multiplexer = this.authenticatedPerfectLink.getMultiplexer();
         muxRef.set(multiplexer);
 
@@ -114,7 +161,7 @@ public class NodeServer {
         }, this.failureDetector);
         hotStuffRef.set(this.hotStuffNode);
 
-        ((InMemoryBlockchainService) this.blockchainService).setProposer(value -> {
+        Consumer<String> proposeToConsensus = value -> {
             try {
                 int reqId = requestCounter.incrementAndGet();
                 ClientRequest req = new ClientRequest(config.getId(), reqId, value, new byte[0]);
@@ -122,10 +169,25 @@ public class NodeServer {
             } catch (Exception e) {
                 log.error(config.getId(), "Failed to enqueue client request", e);
             }
-        });
+        };
+        if (this.blockchainService instanceof InMemoryBlockchainService mem) {
+            mem.setProposer(proposeToConsensus);
+        } else if (evmServiceRef != null) {
+            evmServiceRef.setProposer(proposeToConsensus);
+        }
 
         int clientPort = config.getNode().getAddress().getPort() + ClientRequestHandler.CLIENT_PORT_OFFSET;
         this.clientRequestHandler = new ClientRequestHandler(clientPort, this.blockchainService);
+        this.clientRequestHandler.setEvmService(evmServiceRef);
+
+        if (evmServiceRef != null) {
+            evmServiceRef.setReceiptCallback(receipt -> {
+                if (this.clientRequestHandler != null) {
+                    this.clientRequestHandler.onReceipt(receipt);
+                }
+            });
+        }
+
         this.clientRequestHandler.start();
 
         this.failureDetector.start();

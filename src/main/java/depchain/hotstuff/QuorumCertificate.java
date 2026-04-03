@@ -24,8 +24,15 @@ public class QuorumCertificate {
         this.type = type;
         this.viewNumber = viewNumber;
         this.nodeHash = nodeHash;
-        // TODO
-        // this.signature = tcombine(partialSigs);
+        // When this constructor is used the caller has not yet combined the partial sigs
+        // into a threshold signature; fall back to the first non-null entry.
+        // In practice HotStuffNode now calls buildThresholdQCSig() before constructing
+        // the QC, so this path is only exercised in legacy / compatibility code.
+        byte[] sig = new byte[0];
+        for (byte[] s : partialSigs) {
+            if (s != null && s.length > 0) { sig = s; break; }
+        }
+        this.signature = sig;
     }
 
     public byte[] serialize() throws Exception {

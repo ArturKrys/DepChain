@@ -16,7 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-import depchain.crypto.Crypto;
+import depchain.crypto.PemKeyLoader;
 
 /**
  * Loads cluster-config.json and builds a {@link SystemConfig} for a given server or client id.
@@ -38,7 +38,7 @@ public final class ClusterConfigLoader {
      */
     public SystemConfig loadForServer(int serverId) throws Exception {
         ClusterConfigFile file = parseConfig();
-        return buildSystemConfig(file.servers, serverId, "server");
+        return buildSystemConfigWithClients(file.servers, file.clients, serverId);
     }
 
     /**
@@ -71,7 +71,7 @@ public final class ClusterConfigLoader {
 
         List<NodeInfo> serverNodes = new ArrayList<>();
         for (ClusterNodeEntry e : file.servers) {
-            PublicKey pub = Crypto.readPublicKey(e.publicKeyPath);
+            PublicKey pub = PemKeyLoader.loadPublicKey(e.publicKeyPath);
             serverNodes.add(new NodeInfo(e.id,
                     new java.net.InetSocketAddress(e.host, e.port),
                     pub));
@@ -91,28 +91,38 @@ public final class ClusterConfigLoader {
         }
     }
 
-    private SystemConfig buildSystemConfig(List<ClusterNodeEntry> entries, int localId, String role) throws Exception {
-        if (entries == null || entries.isEmpty()) {
-            throw new IllegalArgumentException("No " + role + "s defined in " + configPath);
+    private SystemConfig buildSystemConfigWithClients(
+            List<ClusterNodeEntry> serverEntries,
+            List<ClusterNodeEntry> clientEntries,
+            int localId) throws Exception {
+        if (serverEntries == null || serverEntries.isEmpty()) {
+            throw new IllegalArgumentException("No servers defined in " + configPath);
         }
+
         List<NodeInfo> members = new ArrayList<>();
         PrivateKey localPrivateKey = null;
-
-        for (ClusterNodeEntry e : entries) {
-            PublicKey pub = Crypto.readPublicKey(e.publicKeyPath);
+        for (ClusterNodeEntry e : serverEntries) {
+            PublicKey pub = PemKeyLoader.loadPublicKey(e.publicKeyPath);
             members.add(new NodeInfo(e.id, new java.net.InetSocketAddress(e.host, e.port), pub));
             if (e.id == localId) {
-                localPrivateKey = Crypto.readPrivateKey(e.privateKeyPath);
+                localPrivateKey = PemKeyLoader.loadPrivateKey(e.privateKeyPath);
             }
         }
-
         if (localPrivateKey == null) {
-            throw new IllegalArgumentException("No " + role + " with id " + localId + " in " + configPath);
+            throw new IllegalArgumentException("No server with id " + localId + " in " + configPath);
+        }
+
+        List<NodeInfo> clients = new ArrayList<>();
+        if (clientEntries != null) {
+            for (ClusterNodeEntry e : clientEntries) {
+                PublicKey pub = PemKeyLoader.loadPublicKey(e.publicKeyPath);
+                clients.add(new NodeInfo(e.id, new java.net.InetSocketAddress(e.host, e.port), pub));
+            }
         }
 
         int n = members.size();
         int f = (n - 1) / 3;
-        return new SystemConfig(n, f, members, localId, localPrivateKey);
+        return new SystemConfig(n, f, members, clients, localId, localPrivateKey);
     }
 
     /** DTO for cluster-config.json root. */

@@ -1,8 +1,10 @@
 package depchain.simulator;
 
+import depchain.network.NetworkController;
+
 /**
- * Configurable Byzantine behaviors for intrusive tests.
- * Use with NetworkSimulator to simulate faulty nodes.
+ * Configurable Byzantine behaviors for intrusive tests and demos.
+ * Use with {@link NetworkController} to simulate faulty nodes.
  */
 public enum ByzantineBehavior {
 
@@ -12,11 +14,11 @@ public enum ByzantineBehavior {
     // Future: CONFLICTING_VOTES, INVALID_PROPOSAL, etc.
     ;
 
-    /** Applies this behavior for the given node to the simulator. */
-    public void apply(NetworkSimulator simulator, int nodeId) {
+    /** Applies this behavior for the given node to the controller. */
+    public void apply(NetworkController controller, int nodeId) {
         switch (this) {
             case SILENT:
-                simulator.setDropAllFrom(nodeId);
+                controller.setDropAllFrom(nodeId);
                 break;
             default:
                 break;

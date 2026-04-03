@@ -9,7 +9,7 @@ import java.util.Objects;
  * Parsed representation of the genesis block configuration.
  *
  * <p>Produced by {@link GenesisLoader} from {@code config/genesis.json}.
- * Consumed by the {@code EvmBlockchainService} (step 5) to initialise the world state
+ * Consumed by {@code EvmBlockchainService} to initialise the world state
  * before the first transaction is processed.
  *
  * <p>All nodes MUST load the same genesis file to start with identical state.

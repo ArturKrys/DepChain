@@ -1,0 +1,372 @@
+% DepChain — Full Project Report (Stages 1 & 2), LNCS format
+% Compile: pdflatex report-stage2
+%
+\documentclass{llncs}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=3cm, top=2.5cm, bottom=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{booktabs}
+
+\begin{document}
+
+\title{DepChain: Byzantine-Fault-Tolerant Blockchain\\with Threshold Signatures and EVM-Based\\Transaction Processing}
+
+\author{Afonso Carvalho\inst{1}\, (ist\texttt{116482})\and Artur Krystopchuk\inst{1}\, (ist\texttt{104145})\and José Frazão\inst{1}\, (ist\texttt{106943})}
+\institute{Instituto Superior T\'ecnico, Universidade de Lisboa\\
+\textbf{Group 43}}
+
+\maketitle
+
+\begin{abstract}
+DepChain is a permissioned blockchain built in two stages. Stage~1 implements
+a BFT consensus layer based on Basic HotStuff over authenticated UDP links,
+with a timeout-based failure detector and leader rotation. This report describes
+the improvements made to Stage~1 to fully realise its Byzantine fault tolerance
+guarantees---namely, RSA vote signature verification, threshold Quorum
+Certificate (QC) signatures (T-of-N Ed25519), and activated intrusive tests and
+demos---and the full Stage~2 transaction layer: typed transactions, a native
+currency (DepCoin) for fees, an ERC-20 token (IST Coin) deployed at genesis,
+deterministic execution via the Hyperledger Besu EVM, a fee-ordered mempool
+feeding multi-transaction blocks, and JSON persistence of blocks and state
+snapshots. We describe design choices, analyse threats, and state the
+dependability guarantees.
+\end{abstract}
+
+%==============================================================================
+\section{Introduction}
+%==============================================================================
+
+DepChain is a closed-membership blockchain in which a fixed set of replicas
+agree on an ordered log of entries using Basic HotStuff~\cite{hotstuff}. The
+system tolerates up to $f$ Byzantine replicas with $n \ge 3f+1$ total nodes.
+Stage~1 built the consensus backbone; this report focuses on two contributions:
+(i)~the security improvements made to Stage~1 that were incomplete or missing
+in the initial submission, and (ii)~the full Stage~2 transaction processing
+layer that replaces opaque strings with signed, fee-paying operations that
+invoke smart contracts via an EVM.
+
+%==============================================================================
+\section{Stage~1 Improvements}
+%==============================================================================
+
+The initial Stage~1 implementation provided a functioning consensus loop and
+network stack but lacked several cryptographic defences and had disabled
+tests and demos. This section describes the issues found and the fixes applied.
+
+%------------------------------------------------------------------------------
+\subsection{Original State and Issues Found}
+%------------------------------------------------------------------------------
+
+In the initial code, vote messages were signed by the sender but the leader
+never verified those signatures before counting them towards a quorum; this
+allowed a Byzantine node to cast votes on behalf of another node without
+detection. Similarly, Quorum Certificates carried a signature field that was
+left null, so replicas had no way to authenticate the QC produced by the
+leader. The \texttt{NetworkController}---intended to inject faults for
+intrusive tests---was instantiated but never wired into the \texttt{FairLossLink},
+making fault injection a no-op. All intrusive tests in
+\texttt{HotStuffConsensusTest} and all three demo applications were
+commented out. Additionally, the \texttt{waitForCount} synchronisation method
+contained a logic error that could cause the consensus loop to time out
+immediately on first entry, and the view-change path (\texttt{advanceViewIfLeaderSuspected})
+was not correctly distinguished from a normal message arrival that unblocked
+the latch.
+
+%------------------------------------------------------------------------------
+\subsection{Threshold Signatures for Quorum Certificates}
+%------------------------------------------------------------------------------
+
+The core cryptographic improvement is the use of \emph{threshold signatures}
+for QCs. A threshold $T$-of-$N$ Ed25519 scheme (via
+\texttt{com.weavechain:threshold-sig}~\cite{threshold}) is configured with
+$T = 2f+1$ and $N = n$. When the leader collects a quorum of PREPARE,
+PRE-COMMIT, or COMMIT votes, it executes a two-round protocol: it gathers
+partial nonces ($R_i$) from each voter, computes the aggregate $R$ and
+challenge $k$, collects partial signatures, and combines them into a single
+threshold signature. This QC signature can only be produced with the
+cooperation of at least $T = 2f+1$ distinct nodes; a Byzantine leader cannot
+forge a QC without controlling a quorum. Replicas verify the QC signature
+against the shared Ed25519 public key before processing any PREPARE,
+PRE-COMMIT, or COMMIT message---providing authentication of the quorum
+certificate. Individual vote authenticity is still protected by per-vote RSA
+signatures (see below).
+
+%------------------------------------------------------------------------------
+\subsection{Vote Signature Verification}
+%------------------------------------------------------------------------------
+
+Each PREPARE, PRE-COMMIT, and COMMIT vote is now signed with the voter's
+RSA private key over the tuple $(\textit{type},\, \textit{viewNumber},\,
+\textit{nodeHash})$ using SHA256withRSA. The leader verifies this signature
+against the registered public key for the sender before counting the vote
+towards a quorum. An invalid or absent signature causes the vote to be silently
+discarded. This prevents a Byzantine node from impersonating another node's
+votes, since it cannot forge a signature under a key it does not control.
+
+%------------------------------------------------------------------------------
+\subsection{NetworkController and View Change}
+%------------------------------------------------------------------------------
+
+\texttt{FairLossLink} now accepts a \texttt{NetworkController} injection; the
+\texttt{NodeServer} wires this controller when one is provided, enabling
+per-link drop rates, uniform drops from a node (simulating silent Byzantine
+behaviour), and delays. The obsolete \texttt{NetworkSimulator} class was
+removed; all tests and demos use \texttt{NetworkController} directly.
+
+The \texttt{waitForCount} method was corrected: it initialises a fresh
+\texttt{CountDownLatch} and clears the collected-message list atomically,
+then blocks until the target count is reached or a configurable timeout
+elapses. A \texttt{viewChangePending} flag distinguishes a failure-detector
+unblock (which should abort the phase) from an early message-triggered
+unblock. When the failure detector suspects the current view's leader,
+\texttt{advanceViewIfLeaderSuspected} sets this flag and force-counts down
+the latch; the consensus loop then sends a NEW\_VIEW to the next leader and
+re-enters the PREPARE phase.
+
+%------------------------------------------------------------------------------
+\subsection{Intrusive Tests and Demos}
+%------------------------------------------------------------------------------
+
+Three demos were activated: (i)~one silent Byzantine node (all its outgoing
+messages dropped, failure detector suspects it, quorum of correct nodes
+decides); (ii)~40\% message loss on one link (Stubborn Link retransmissions
+ensure progress); and (iii)~view change after the leader is suspected (FD
+timeout triggers advance to the next view, whose leader proposes and decides).
+Three intrusive JUnit tests mirror these scenarios. Additionally, two basic
+consensus tests validate normal operation and two-phase decision sequences.
+
+%==============================================================================
+\section{Architecture Overview (Full System)}
+%==============================================================================
+
+The system is structured in layers: UDP datagram transport at the base, a
+Fair Loss Link with optional fault injection, a Stubborn Link with
+retransmissions, an Authenticated Perfect Link (APL) with HMAC handshake and
+sequence-number deduplication, and a multiplexer that routes consensus and
+heartbeat traffic over a single APL. Above that, HotStuff drives consensus;
+below it, \texttt{EvmBlockchainService} receives decided payloads and executes
+them. A timeout-based failure detector monitors node liveness via periodic
+heartbeats and triggers view changes on suspicion.
+
+In Stage~2, the consensus payload changes from an opaque string to a
+\texttt{SUBMIT\_BLOCK} command carrying a JSON array of transactions (or a
+legacy single-transaction \texttt{SUBMIT\_TX} for backward compatibility). All
+correct replicas execute the same ordered batch after each decision, so the
+evolution of blockchain state is consistent across nodes.
+
+%==============================================================================
+\section{Transaction Model and Fees}
+%==============================================================================
+
+\subsection{Fields and Identifiers}
+
+Each transaction includes: sender and optional recipient addresses (40-char hex,
+derived from RSA public keys via SHA-256), value in DepCoin base units,
+optional contract calldata, per-account nonce, \texttt{gasPrice} ($\ge 1$),
+\texttt{gasLimit} ($> 0$), and an RSA signature. The transaction identifier is
+$\textit{txId} = \mathrm{hex}(\mathrm{SHA\text{-}256}(\text{canonicalBytes}))$,
+where canonical bytes encode all semantic fields except the signature; this
+binds the declared content and prevents field tampering without detection.
+
+\subsection{Gas Accounting}
+
+Fees are charged in DepCoin only. The EVM reports \texttt{gasUsed}; the sender
+is charged $\min(\texttt{gasUsed}, \texttt{gasLimit})$ units at rate
+\texttt{gasPrice}, yielding $\textit{feePaid} = \texttt{gasPrice} \times
+\min(\texttt{gasUsed}, \texttt{gasLimit})$. Plain DepCoin transfers with no
+calldata use a fixed intrinsic cost of 21\,000 gas. Failed contract execution
+still consumes gas up to the limit; state changes from the execution are
+reverted, but the fee and nonce update are always applied.
+
+%==============================================================================
+\section{Genesis and Persistence}
+%==============================================================================
+
+\subsection{Genesis Block}
+
+The initial world state is loaded from \texttt{config/genesis.json}: DepCoin
+balances for all known EOAs, IST Coin allocations, the IST contract address,
+and client-id-to-address mappings. During initialisation,
+\texttt{EvmBlockchainService} deploys the IST Coin contract from its compiled
+bytecode (\texttt{ISTCoin.bin}) and distributes initial IST balances via
+ERC-20 \texttt{transfer} calls from the genesis deployer account. All replicas
+load the same genesis file, guaranteeing identical starting state.
+
+\subsection{Block Chaining and Recovery}
+
+Each block is persisted as a JSON file whose structure is compatible with the
+genesis format. It records the block height, the previous block hash (SHA-256
+over previous hash, height, and ordered transaction ids), the list of
+transactions and receipts, and a snapshot of touched accounts (DepCoin balance
+and nonce per address). On restart, the node replays persisted blocks---applying
+state snapshots rather than re-executing EVM code---and resumes from the last
+committed height.
+
+%==============================================================================
+\section{Smart Contract: IST Coin}
+%==============================================================================
+
+IST Coin is an ERC-20 token written in Solidity: name \emph{IST Coin}, symbol
+\emph{IST}, 2 decimal places, total supply 100\,000\,000 units (1\,000\,000\,000\,000\,000
+in base units). To mitigate \emph{approval frontrunning}---where a spender
+observes a pending allowance reduction and races to spend the old allowance
+before the new one is set---the contract requires the existing allowance to be
+zero before setting any new non-zero value. \texttt{increaseAllowance} and
+\texttt{decreaseAllowance} are provided as safe alternatives. The contract is
+compiled to EVM bytecode and deployed deterministically at genesis. Execution
+is verified by JUnit tests against the Besu EVM, including a scenario in which
+a second incompatible \texttt{approve} reverts at the EVM level.
+
+%==============================================================================
+\section{Mempool and Multi-Transaction Blocks}
+%==============================================================================
+
+The \texttt{Mempool} groups pending transactions by sender. Block building
+proceeds greedily: for each account, the next eligible transaction (matching the
+account's current nonce) is collected; the algorithm then selects the candidate
+with the highest \texttt{gasPrice} (ties broken by \texttt{txId}), advances
+that account's nonce chain within the block, and repeats. This yields a
+fee-priority ordering that respects per-account nonce order. The leader
+proposes the batch as a JSON array; all replicas execute it in the same order
+after the consensus decision.
+
+%==============================================================================
+\section{Byzantine Client Defences}
+%==============================================================================
+
+Before a transaction enters the mempool, \texttt{TransactionValidator} applies
+four layers: (i)~\emph{structural}---required fields present, addresses 40 hex
+chars, \texttt{gasPrice} $\ge 1$, \texttt{gasLimit} $> 0$, non-negative value
+and nonce; (ii)~\emph{txId integrity}---the declared \texttt{txId} is
+recomputed and compared; (iii)~\emph{cryptographic}---the RSA signature over
+canonical bytes is verified against the public key registered for \texttt{from};
+(iv)~\emph{state}---the declared nonce matches the account's expected nonce, and
+the DepCoin balance covers the maximum fee plus the value transfer. A
+transaction failing any check receives an immediate rejection receipt and is
+never proposed. Defence-in-depth checks on nonce and balance are repeated at
+execution time, since a conflicting transaction in the same batch may have
+already updated the state.
+
+These defences address: forged identity, tampered fields, replay attacks, and
+fee-exhaustion attacks. They do not prevent a Byzantine leader from proposing
+arbitrary valid-looking batches; that is addressed by the Stage~1 QC and vote
+verification described in Section~2.
+
+\paragraph{Demo.} A standalone demo application (\texttt{DemoStage2Byzantine})
+demonstrates all seven scenarios in sequence (two honest transactions, five
+Byzantine attacks) with human-readable output and a single-command invocation.
+
+%==============================================================================
+\section{Client Interface}
+%==============================================================================
+
+The wire protocol uses line-oriented commands: \texttt{SUBMIT\_TX} (submit one
+transaction), \texttt{SUBMIT\_BLOCK} (consensus internal payload), and
+\texttt{QUERY\_BALANCE} (lightweight local read). On submission, the server may
+reply immediately with \texttt{REJECTED} (pre-consensus validation failure) or
+asynchronously with \texttt{COMMITTED} or \texttt{REJECTED} after execution.
+Balance queries are served locally without consensus, providing low latency
+at the cost of potential staleness; the client receives the current block hash
+so it can reason about the replica's lag.
+
+%==============================================================================
+\section{Dependability Guarantees}
+%==============================================================================
+
+\paragraph{Byzantine fault tolerance.}
+With $n \ge 3f+1$ nodes, HotStuff guarantees agreement and validity among
+correct nodes even with up to $f$ Byzantine nodes. Stage~1 improvements
+strengthen this: vote signatures ensure only legitimate voters contribute to a
+quorum; threshold QC signatures (requiring $T = 2f+1$ co-signers) mean
+replicas can authenticate that a quorum actually formed, preventing a Byzantine
+leader from fabricating a QC without real support.
+
+\paragraph{Integrity and non-repudiation.}
+Honest replicas only commit transactions that verify under the claimed sender's
+registered public key and match the declared \texttt{txId}. Committed entries
+are thus cryptographically attributable to the account holder.
+
+\paragraph{State invariants.}
+DepCoin balances remain non-negative; unauthorised parties cannot move
+another user's assets without a valid signature over the correct nonce and a
+sufficient balance. IST Coin balances are protected by the ERC-20 contract logic
+and the frontrun-safe approval mechanism.
+
+\paragraph{Agreement on history.}
+All correct replicas apply the same ordered sequence of decided batches.
+Block chaining (each block references the previous block hash) ensures that
+any tampering with history is detectable.
+
+\paragraph{Limitations.}
+Liveness of a specific transaction is not guaranteed if the leader never
+batches it before a view change or if fee competition starves it. Balance
+reads are local and may be stale relative to in-flight decided but not yet
+applied blocks. Contract storage beyond account balances and nonces is not
+separately snapshotted in the current persistence format.
+
+%==============================================================================
+\section{Testing}
+%==============================================================================
+
+Stage~1 testing includes five JUnit tests (two basic consensus scenarios and
+three intrusive scenarios: silent Byzantine node, simulated message loss on one
+link, and leader suspicion/view change) exercised via \texttt{NetworkController}.
+Stage~2 testing covers: canonical serialisation and \texttt{txId} computation,
+validator edge cases, mempool fee ordering and nonce-chain adherence, world
+state and ERC-20 flows on the Besu EVM, block store round-trips and recovery,
+genesis loading, gas/fee arithmetic on receipts, multi-transaction block
+ordering, and Byzantine integration scenarios (invalid signature, bad nonce,
+fee exhaustion, unsafe approval pattern). Altogether these tests demonstrate
+robustness against both server-level and client-level Byzantine behaviour.
+
+\paragraph{Node bootstrap in tests and demos.}
+When \texttt{NodeServer} is started from an in-process configuration with no
+registered clients (as in \texttt{HotStuffConsensusTest} and the Stage~1
+demos), the blockchain upcall uses an in-memory append-only log for decided
+values, so consensus and fault injection are exercised without loading Besu
+genesis on every replica. Deployments that load \texttt{cluster-config.json}
+with client key entries use the full \texttt{EvmBlockchainService} path
+(genesis, IST Coin, transaction validation, and persistence).
+
+%==============================================================================
+\section{Conclusion}
+%==============================================================================
+
+DepChain realises a permissioned blockchain with full Byzantine fault tolerance.
+Stage~1 improvements added RSA vote verification, threshold QC signatures
+(Ed25519, T-of-N), correct view-change handling, active fault injection via
+\texttt{NetworkController}, and complete test/demo coverage.
+Stage~2 builds on this foundation with typed transactions, DepCoin gas fees,
+IST Coin ERC-20, deterministic Besu EVM execution, fee-ordered multi-transaction
+blocks, genesis-anchored JSON persistence, and thorough validation against
+Byzantine clients. Together the two stages deliver an end-to-end dependable
+blockchain where Byzantine consensus, authenticated operations, and correct
+smart contract execution are all verified by automated tests and runnable
+demonstrations.
+
+\begin{thebibliography}{5}
+\bibitem{hotstuff}
+Yin, M., et al.: HotStuff: BFT Consensus in the Lens of Blockchain.
+arXiv:1803.05069 (2018). \url{https://arxiv.org/pdf/1803.05069}
+
+\bibitem{threshold}
+Weavechain: threshold-sig — Ed25519 threshold signature library for Java.
+\url{https://github.com/weavechain/threshold-sig}
+
+\bibitem{besu}
+Hyperledger Besu Ethereum Client.
+\url{https://github.com/hyperledger/besu}
+
+\bibitem{erc20}
+Ethereum ERC-20 Token Standard.
+\url{https://ethereum.org/en/developers/docs/standards/tokens/erc-20/}
+
+\bibitem{openzeppelin}
+OpenZeppelin Contracts: ERC-20 reference implementation.
+\url{https://github.com/OpenZeppelin/openzeppelin-contracts}
+\end{thebibliography}
+
+\end{document}

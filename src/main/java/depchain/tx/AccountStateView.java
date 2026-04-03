@@ -7,7 +7,7 @@ package depchain.tx;
  * world-state implementation (Besu {@code MutableWorldState}), allowing the
  * validator to be tested in isolation with a simple stub.
  *
- * <p>Implemented by {@code EvmBlockchainService} in step 5.
+ * <p>Implemented by {@code EvmBlockchainService}.
  */
 public interface AccountStateView {
 

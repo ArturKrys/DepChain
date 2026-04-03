@@ -3,27 +3,15 @@ pragma solidity ^0.8.20;
 
 /**
  * @title ISTCoin
- * @notice ERC-20 fungible token for DepChain Stage 2.
+ * @notice ERC-20 fungible token.
  *
- * Properties (fixed by the assignment):
+ * Properties:
  *   - name:     "IST Coin"
  *   - symbol:   "IST"
  *   - decimals: 2
  *   - supply:   100 000 000 IST  (= 10 000 000 000 base units)
  *
- * Frontrunning mitigation on approve():
- *   The classic ERC-20 approve() has a race condition: if Alice calls
- *   approve(Bob, 100) and then approve(Bob, 50), Bob may observe both
- *   allowances and spend 150. We mitigate this by requiring that any call
- *   to approve() that sets a non-zero value MUST start from a current
- *   allowance of zero. This guarantees Bob can spend at most 100 OR 50,
- *   never 150.
- *   Safe workflow for changing a non-zero allowance:
- *     1. approve(spender, 0)       — reset
- *     2. approve(spender, newAmt)  — set new value
- *   Alternatively use increaseAllowance / decreaseAllowance which do not
- *   suffer from this issue.
- */
+
 contract ISTCoin {
 
     // -------------------------------------------------------------------------

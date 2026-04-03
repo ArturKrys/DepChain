@@ -16,6 +16,8 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <junit.version>5.10.2</junit.version>
         <besu.version>25.3.0</besu.version>
+        <!-- Default entry point; override with -Dexec.mainClass=... on the command line -->
+        <exec.mainClass>depchain.Main</exec.mainClass>
     </properties>
 
     <dependencies>
@@ -56,6 +58,19 @@
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-nop</artifactId>
             <version>2.0.9</version>
+        </dependency>
+
+        <!-- Threshold Signatures (Ed25519 T-of-N, used for QC aggregation in HotStuff) -->
+        <dependency>
+            <groupId>com.weavechain</groupId>
+            <artifactId>threshold-sig</artifactId>
+            <version>1.2</version>
+        </dependency>
+        <!-- Ed25519 curve arithmetic — transitive dep of threshold-sig, promoted to compile scope -->
+        <dependency>
+            <groupId>com.weavechain</groupId>
+            <artifactId>curve25519-elisabeth</artifactId>
+            <version>0.1.3</version>
         </dependency>
 
         <!-- Testing -->
@@ -111,7 +126,8 @@
                 <artifactId>exec-maven-plugin</artifactId>
                 <version>3.5.0</version>
                 <configuration>
-                    <mainClass>depchain.Main</mainClass>
+                    <!-- Uses the exec.mainClass property so -Dexec.mainClass=... overrides it -->
+                    <mainClass>${exec.mainClass}</mainClass>
                 </configuration>
             </plugin>
         </plugins>

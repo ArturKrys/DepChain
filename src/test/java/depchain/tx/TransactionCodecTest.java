@@ -2,6 +2,8 @@ package depchain.tx;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -170,6 +172,31 @@ class TransactionCodecTest {
         assertEquals(TransactionCodec.CMD_SUBMIT_TX, parts[0]);
         assertEquals(tx.getTxId(),                  parts[1]);
         assertTrue(parts[2].startsWith("{"));
+    }
+
+    @Test
+    void buildSubmitBlockMessage_roundTripsJsonArray() {
+        Transaction t1 = plainTx();
+        Transaction t2 = Transaction.builder()
+                .txId("second")
+                .from(t1.getFrom())
+                .to(t1.getTo())
+                .value(5L)
+                .input(new byte[0])
+                .nonce(1L)
+                .gasPrice(2L)
+                .gasLimit(21_000L)
+                .signature(new byte[]{9})
+                .build();
+        String msg = TransactionCodec.buildSubmitBlockMessage(List.of(t1, t2));
+        assertTrue(msg.startsWith(TransactionCodec.CMD_SUBMIT_BLOCK + "\n"));
+        String body = msg.substring((TransactionCodec.CMD_SUBMIT_BLOCK + "\n").length()).trim();
+        assertTrue(body.startsWith("[") && body.endsWith("]"));
+        List<Transaction> back = TransactionCodec.transactionsFromJsonArray(body);
+        assertEquals(2, back.size());
+        assertEquals(t1.getTxId(), back.get(0).getTxId());
+        assertEquals(t2.getNonce(), back.get(1).getNonce());
+        assertEquals(t2.getGasPrice(), back.get(1).getGasPrice());
     }
 
     @Test

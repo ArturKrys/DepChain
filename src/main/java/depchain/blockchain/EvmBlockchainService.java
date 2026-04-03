@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -35,13 +36,14 @@ import java.util.function.Consumer;
  *
  * <h2>Execution flow per block</h2>
  * <ol>
- *   <li>Consensus calls {@link #onDecide(String)} with a serialised transaction (JSON).
- *   <li>The transaction is deserialised from the decided payload.
- *   <li>Pre-execution validation (nonce, balance — defence in depth, validator already ran).
+ *   <li>Consensus calls {@link #onDecide(String)} with a serialised block payload:
+ *       either {@code SUBMIT_BLOCK} (JSON array of transactions) or legacy {@code SUBMIT_TX}.
+ *   <li>Transactions are executed in list order (fee-ordered batch from {@link Mempool}).
+ *   <li>Pre-execution validation per tx (nonce, balance — defence in depth).
  *   <li>EVM execution via {@link WorldStateManager}.
- *   <li>Fee deduction + nonce increment.
- *   <li>{@link TransactionReceipt} stored and block height incremented.
- *   <li>The receipt is made available to {@code ClientRequestHandler} via callback.
+ *   <li>Fee deduction + nonce increment per tx.
+ *   <li>One {@link BlockRecord} with all txs/receipts; height increments once.
+ *   <li>Receipts are delivered to {@code ClientRequestHandler} via callback (one per tx).
  * </ol>
  *
  * <h2>Genesis initialisation</h2>
@@ -73,6 +75,12 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
     /** Blocks committed so far (index = height). */
     private final List<BlockRecord> blocks = Collections.synchronizedList(new ArrayList<>());
 
+    /**
+     * Stage 1 / demo compatibility: opaque strings decided by HotStuff but not executed as EVM txs
+     * (e.g. {@code propose("hello")}). Exposed via {@link #getAll()} before Stage 2 tx ids.
+     */
+    private final List<String> stage1DecidedLog = Collections.synchronizedList(new ArrayList<>());
+
     /** Current block height (0 = genesis, 1 = first tx block, ...). */
     private final AtomicLong blockHeight = new AtomicLong(0L);
 
@@ -80,7 +88,7 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
     private volatile String lastBlockHash = BlockRecord.GENESIS_PREV_HASH;
 
     /** Persists blocks to disk. */
-    private final BlockStore blockStore = new BlockStore();
+    private final BlockStore blockStore;
 
     /** Called after each decided transaction (by ClientRequestHandler to reply to client). */
     private volatile Consumer<TransactionReceipt> receiptCallback;
@@ -97,7 +105,21 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
     // -------------------------------------------------------------------------
 
     public EvmBlockchainService() {
-        this.worldState = new WorldStateManager();
+        this(new WorldStateManager(), new BlockStore());
+    }
+
+    /**
+     * Constructs a service that persists blocks to the given {@link BlockStore}.
+     * Use this constructor in demos and tests to avoid writing to the default
+     * {@code data/blocks/} directory.
+     */
+    public EvmBlockchainService(BlockStore blockStore) {
+        this(new WorldStateManager(), blockStore);
+    }
+
+    private EvmBlockchainService(WorldStateManager worldState, BlockStore blockStore) {
+        this.worldState = Objects.requireNonNull(worldState, "worldState");
+        this.blockStore = Objects.requireNonNull(blockStore, "blockStore");
     }
 
     // -------------------------------------------------------------------------
@@ -290,29 +312,39 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
             }
         }
 
-        // 2. Check duplicate (already executed or already in mempool)
+        // 2. Duplicate already committed → reject (true replay attack / user mistake)
         if (receipts.containsKey(tx.getTxId())) {
             return TransactionReceipt.rejected(
                     tx.getTxId(), TxErrorCode.DUPLICATE_TRANSACTION, 0L, tx.getGasPrice(),
                     blockHeight.get(), lastBlockHash);
         }
+        // Same txId still in mempool → idempotent accept (UDP client retries must not
+        // surface as DUPLICATE while the tx is still pending consensus).
         if (mempool.contains(tx.getTxId())) {
-            return TransactionReceipt.rejected(
-                    tx.getTxId(), TxErrorCode.DUPLICATE_TRANSACTION, 0L, tx.getGasPrice(),
-                    blockHeight.get(), lastBlockHash);
+            log.debug("Duplicate SUBMIT_TX for tx {} — already in mempool, treating as idempotent", tx.getTxId());
+            return null;
         }
 
         // 3. Add to mempool
         mempool.submit(tx);
         log.info("tx {} from {} accepted into mempool (size={})", tx.getTxId(), tx.getFrom(), mempool.size());
 
-        // 4. Trigger propose — HotStuffNode::propose is a no-op for non-leaders
-        Consumer<String> p = proposer;
-        if (p != null) {
-            p.accept(TransactionCodec.buildSubmitMessage(tx));
-        }
+        // 4. Propose a fee-ordered batch (multi-tx block) — HotStuffNode::propose is a no-op for non-leaders
+        proposeNextBlock();
 
         return null; // accepted — receipt will arrive via callback after consensus
+    }
+
+    /**
+     * Builds the next block from the mempool (highest effective fee first, nonce-safe) and sends it
+     * to the consensus layer as a {@link TransactionCodec#CMD_SUBMIT_BLOCK} payload.
+     */
+    private void proposeNextBlock() {
+        Consumer<String> p = proposer;
+        if (p == null) return;
+        List<Transaction> batch = mempool.buildBlock(this);
+        if (batch.isEmpty()) return;
+        p.accept(TransactionCodec.buildSubmitBlockMessage(batch));
     }
 
     // -------------------------------------------------------------------------
@@ -322,19 +354,34 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
     /**
      * Called by the consensus layer when a value is decided.
      *
-     * <p>If the payload is a serialised {@link Transaction} (JSON), it is executed
-     * via the EVM. Otherwise (Stage 1 plain string), it is appended for compatibility.
+     * <p>Stage 2: {@link TransactionCodec#CMD_SUBMIT_BLOCK} (JSON array) or legacy
+     * {@link TransactionCodec#CMD_SUBMIT_TX} with one transaction. Otherwise (Stage 1 plain string)
+     * no EVM execution.
      */
     @Override
     public void onDecide(String decidedValue) {
         if (decidedValue == null || decidedValue.isBlank()) return;
 
-        // Try to parse as a Stage 2 transaction
+        String blockPrefix = TransactionCodec.CMD_SUBMIT_BLOCK + "\n";
+        if (decidedValue.startsWith(blockPrefix)) {
+            String body = decidedValue.substring(blockPrefix.length()).trim();
+            try {
+                List<Transaction> batch = TransactionCodec.transactionsFromJsonArray(body);
+                if (!batch.isEmpty()) {
+                    executeAndRecordBlock(batch);
+                }
+            } catch (Exception e) {
+                log.warn("Invalid SUBMIT_BLOCK payload: {}", e.getMessage());
+            }
+            return;
+        }
+
         Transaction tx = tryDeserialise(decidedValue);
         if (tx != null) {
-            executeAndRecordTransaction(tx);
+            executeAndRecordBlock(List.of(tx));
         } else {
-            // Stage 1 fallback: plain string, no EVM
+            // HotStuff string payloads (demos, Stage 1 tests, APPEND with REQ:…)
+            stage1DecidedLog.add(decidedValue);
             log.info("onDecide: plain string (Stage 1 mode): {}", decidedValue);
         }
     }
@@ -360,51 +407,59 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
     // Transaction execution
     // -------------------------------------------------------------------------
 
-    private void executeAndRecordTransaction(Transaction tx) {
+    private void executeAndRecordBlock(List<Transaction> txs) {
+        if (txs == null || txs.isEmpty()) return;
+
         long height = blockHeight.get() + 1;
         String prevHash = lastBlockHash;
 
-        TransactionReceipt receipt = executeSingleTransaction(tx, height, prevHash);
+        List<String> txIds = new ArrayList<>(txs.size());
+        for (Transaction t : txs) {
+            txIds.add(t.getTxId());
+        }
+        String blockHash = computeBlockHash(prevHash, height, txIds);
 
-        // Store receipt
-        receipts.put(tx.getTxId(), receipt);
-
-        // Remove executed tx from mempool and prune stale nonces
-        mempool.remove(tx.getTxId());
+        List<TransactionReceipt> receiptList = new ArrayList<>(txs.size());
+        for (Transaction tx : txs) {
+            TransactionReceipt receipt = executeSingleTransaction(tx, height, blockHash);
+            receipts.put(tx.getTxId(), receipt);
+            receiptList.add(receipt);
+            mempool.remove(tx.getTxId());
+        }
         mempool.pruneStale(this);
 
-        // Update chain state
-        String blockHash = computeBlockHash(prevHash, height, tx.getTxId());
         lastBlockHash = blockHash;
         blockHeight.set(height);
 
-        // Record block (single-tx block for now; batching added in step 6)
         BlockRecord block = BlockRecord.builder()
                 .height(height)
                 .prevBlockHash(prevHash)
                 .blockHash(blockHash)
-                .addTransaction(tx)
-                .addReceipt(receipt)
+                .transactions(txs)
+                .receipts(receiptList)
                 .build();
         blocks.add(block);
 
-        log.info("Block {} committed: txId={}, status={}, gasUsed={}",
-                height, tx.getTxId(), receipt.getStatus(), receipt.getGasUsed());
+        log.info("Block {} committed: {} tx(s), first txId={}, last status={}, gasUsed={}",
+                height, txs.size(), txs.get(0).getTxId(),
+                receiptList.get(receiptList.size() - 1).getStatus(),
+                receiptList.get(receiptList.size() - 1).getGasUsed());
 
-        // Persist block to disk with current world-state snapshot
         try {
             blockStore.persist(block, worldState.getStateSnapshot());
         } catch (IOException e) {
             log.warn("Failed to persist block {}: {}", height, e.getMessage());
         }
 
-        // Notify client
         Consumer<TransactionReceipt> cb = receiptCallback;
-        if (cb != null) cb.accept(receipt);
+        if (cb != null) {
+            for (TransactionReceipt r : receiptList) {
+                cb.accept(r);
+            }
+        }
     }
 
-    private TransactionReceipt executeSingleTransaction(Transaction tx, long height, String prevHash) {
-        String blockHash = computeBlockHash(prevHash, height, tx.getTxId());
+    private TransactionReceipt executeSingleTransaction(Transaction tx, long height, String blockHash) {
 
         // Defence-in-depth: re-validate nonce and balance before executing
         long expectedNonce = worldState.getNextNonce(tx.getFrom());
@@ -496,24 +551,28 @@ public final class EvmBlockchainService implements BlockchainService, AccountSta
 
     @Override
     public List<String> getAll() {
-        // Stage 1 compatibility: return txIds of all decided transactions
-        List<String> ids = new ArrayList<>();
+        // Stage 1: decided opaque strings in order; Stage 2: txIds from committed blocks in order
+        List<String> out = new ArrayList<>(stage1DecidedLog);
         for (BlockRecord b : blocks) {
-            for (Transaction tx : b.getTransactions()) ids.add(tx.getTxId());
+            for (Transaction tx : b.getTransactions()) {
+                out.add(tx.getTxId());
+            }
         }
-        return ids;
+        return out;
     }
 
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
 
-    private static String computeBlockHash(String prevHash, long height, String txId) {
+    private static String computeBlockHash(String prevHash, long height, List<String> orderedTxIds) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             md.update(prevHash.getBytes(StandardCharsets.UTF_8));
             md.update(Long.toString(height).getBytes(StandardCharsets.UTF_8));
-            md.update(txId.getBytes(StandardCharsets.UTF_8));
+            for (String txId : orderedTxIds) {
+                md.update(txId.getBytes(StandardCharsets.UTF_8));
+            }
             byte[] hash = md.digest();
             StringBuilder sb = new StringBuilder(64);
             for (byte b : hash) sb.append(String.format("%02x", b));

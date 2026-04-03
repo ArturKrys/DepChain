@@ -1,8 +1,5 @@
 package depchain.crypto;
 
-import java.io.FileInputStream;
-import java.io.IOException;
-
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -10,12 +7,8 @@ import java.security.MessageDigest;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
-import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 
-import java.util.Base64;
-
-import javax.crypto.Cipher;
 import javax.crypto.KeyAgreement;
 import javax.crypto.Mac;
 import javax.crypto.interfaces.DHPublicKey;
@@ -23,20 +16,6 @@ import javax.crypto.spec.DHParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 public class Crypto {
-    // TODO remove if unused
-    public static byte[] encrypt(byte[] data, PublicKey pubKey) throws Exception {
-        Cipher cipher = Cipher.getInstance("RSA");
-        cipher.init(Cipher.ENCRYPT_MODE, pubKey);
-        return cipher.doFinal(data);
-    }
-
-    // TODO remove if unused
-    public static byte[] decrypt(byte[] data, PrivateKey privKey) throws Exception {
-        Cipher cipher = Cipher.getInstance("RSA");
-        cipher.init(Cipher.DECRYPT_MODE, privKey);
-        return cipher.doFinal(data);
-    }
-
     public static byte[] sign(byte[] data, PrivateKey privKey) throws Exception {
         Signature signature = Signature.getInstance("SHA256withRSA");
         signature.initSign(privKey);
@@ -98,29 +77,11 @@ public class Crypto {
         return messageDigest.digest(data);
     }
 
-    public static byte[] readFile(String path) throws IOException {
-        FileInputStream fileInputStream = new FileInputStream(path);
-        byte[] content = new byte[fileInputStream.available()];
-        fileInputStream.read(content);
-        fileInputStream.close();
-        return content;
-    }
-
     public static PublicKey readPublicKey(String keyFile) throws Exception {
-        String key = new String(readFile(keyFile));
-        String pem = key.replace("-----BEGIN PUBLIC KEY-----", "").replaceAll(System.lineSeparator(), "").replace("-----END PUBLIC KEY-----", "");
-        byte[] encoded = Base64.getDecoder().decode(pem);
-        X509EncodedKeySpec x509KeySpec = new X509EncodedKeySpec(encoded);
-        KeyFactory keyFactory = KeyFactory.getInstance("RSA");
-        return keyFactory.generatePublic(x509KeySpec);
+        return PemKeyLoader.loadPublicKey(keyFile);
     }
 
     public static PrivateKey readPrivateKey(String keyFile) throws Exception {
-        String key = new String(readFile(keyFile));
-        String pem = key.replace("-----BEGIN PRIVATE KEY-----", "").replaceAll(System.lineSeparator(), "").replace("-----END PRIVATE KEY-----", "");
-        byte[] encoded = Base64.getDecoder().decode(pem);
-        PKCS8EncodedKeySpec pkcs8EncodedKeySpec = new PKCS8EncodedKeySpec(encoded);
-        KeyFactory keyFactory = KeyFactory.getInstance("RSA");
-        return keyFactory.generatePrivate(pkcs8EncodedKeySpec);
+        return PemKeyLoader.loadPrivateKey(keyFile);
     }
 }

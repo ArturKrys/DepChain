@@ -32,7 +32,7 @@ import java.util.stream.Stream;
  * Each block is written as {@code data/blocks/block-XXXXXXXXXX.json} where
  * the number is zero-padded to 10 digits for lexicographic ordering.
  *
- * <p>JSON structure mirrors the genesis block format required by the spec:
+ * <p>JSON structure mirrors the genesis block format:
  * <pre>
  * {
  *   "block_hash":          "abcd…",

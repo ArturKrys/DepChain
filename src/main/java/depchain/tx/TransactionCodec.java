@@ -5,8 +5,10 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializationContext;
 import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import com.google.gson.JsonSerializationContext;
 import com.google.gson.JsonSerializer;
 
@@ -17,7 +19,9 @@ import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 
 /**
  * Deterministic serialization and hashing for {@link Transaction} and {@link TransactionReceipt}.
@@ -44,7 +48,8 @@ import java.util.Base64;
  * Uses JSON with Base64-encoded byte arrays.
  * Wire protocol constants (agreed between client and server):
  * <ul>
- *   <li>{@link #CMD_SUBMIT_TX}   — client sends transaction
+ *   <li>{@link #CMD_SUBMIT_TX}   — client sends one transaction
+ *   <li>{@link #CMD_SUBMIT_BLOCK} — leader proposes an ordered batch (consensus payload)
  *   <li>{@link #CMD_COMMITTED}   — server confirms execution
  *   <li>{@link #CMD_REJECTED}    — server rejects with reason
  * </ul>
@@ -57,6 +62,8 @@ public final class TransactionCodec {
 
     /** Client -> Server: submit a signed transaction. */
     public static final String CMD_SUBMIT_TX     = "SUBMIT_TX";
+    /** Leader -> consensus: propose a block (ordered list of transactions as JSON array). */
+    public static final String CMD_SUBMIT_BLOCK  = "SUBMIT_BLOCK";
     /** Server -> Client: transaction committed to the chain. */
     public static final String CMD_COMMITTED     = "COMMITTED";
     /** Server -> Client: transaction rejected before or after consensus. */
@@ -201,6 +208,36 @@ public final class TransactionCodec {
      */
     public static String buildSubmitMessage(Transaction tx) {
         return CMD_SUBMIT_TX + "\n" + tx.getTxId() + "\n" + toJson(tx) + "\n";
+    }
+
+    /**
+     * Serialises an ordered list of transactions for the consensus layer (multi-tx block).
+     * Format: {@code SUBMIT_BLOCK\n[<tx-json>,...]\n}
+     */
+    public static String buildSubmitBlockMessage(List<Transaction> transactions) {
+        if (transactions == null || transactions.isEmpty()) {
+            throw new IllegalArgumentException("block must contain at least one transaction");
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(CMD_SUBMIT_BLOCK).append('\n').append('[');
+        for (int i = 0; i < transactions.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(toJson(transactions.get(i)));
+        }
+        sb.append("]\n");
+        return sb.toString();
+    }
+
+    /**
+     * Parses the JSON array body of a {@link #CMD_SUBMIT_BLOCK} message (not including the command line).
+     */
+    public static List<Transaction> transactionsFromJsonArray(String jsonArray) {
+        JsonArray arr = JsonParser.parseString(jsonArray).getAsJsonArray();
+        List<Transaction> out = new ArrayList<>(arr.size());
+        for (JsonElement el : arr) {
+            out.add(fromJson(el.toString()));
+        }
+        return out;
     }
 
     /**
