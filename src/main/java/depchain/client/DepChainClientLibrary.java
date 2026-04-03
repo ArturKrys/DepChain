@@ -16,11 +16,12 @@ import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.PrivateKey;
+import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -35,15 +36,14 @@ import java.util.concurrent.atomic.AtomicLong;
  *   <li>{@link #callContract} — convenience: arbitrary ERC-20 / smart-contract call.
  *   <li>{@link #transferIstCoin} — convenience: IST Coin ERC-20 transfer.
  *   <li>{@link #approveIstCoin} — convenience: IST Coin ERC-20 approve.
- *   <li>{@link #queryBalance(String)} — query DepCoin balance from a node (reads local state).
+ *   <li>{@link #queryBalance(String)} — query DepCoin balance with Byzantine quorum.
  *   <li>{@link #append(String)} — Stage 1 backward compatibility.
  * </ul>
  *
- * <h2>Balance query and Byzantine tolerance</h2>
- * {@link #queryBalance} queries a single node and returns its answer together with
- * the {@code blockHash} at which the balance was read.  For stronger guarantees
- * against a Byzantine server, callers should query {@code f+1} nodes and verify
- * that they all return the same {@code (balance, blockHash)} pair.
+ * <h2>Byzantine quorum behavior</h2>
+ * Requests are broadcast to all configured server endpoints. A client request
+ * completes only after receiving at least {@code f+1} matching replies from
+ * distinct servers.
  */
 public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
 
@@ -61,8 +61,8 @@ public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
     // State
     // -------------------------------------------------------------------------
 
-    private final String nodeHost;
-    private final int    nodeClientPort;
+    private final List<InetSocketAddress> targets;
+    private final int quorumReplies;
 
     /** Stage 1: pending append requests keyed by requestId. */
     private final Map<Long, CompletableFuture<Void>>               pendingAppend   = new ConcurrentHashMap<>();
@@ -70,6 +70,13 @@ public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
     private final Map<String, CompletableFuture<TransactionReceipt>> pendingTx     = new ConcurrentHashMap<>();
     /** Stage 2: pending QUERY_BALANCE requests keyed by address. */
     private final Map<String, CompletableFuture<BalanceResult>>    pendingBalance  = new ConcurrentHashMap<>();
+
+    /** Tracks f+1 matching receipt replies for each txId. */
+    private final Map<String, Map<String, ReplyVote<TransactionReceipt>>> receiptVotes = new ConcurrentHashMap<>();
+    /** Tracks f+1 matching balance replies for each queried address. */
+    private final Map<String, Map<String, ReplyVote<BalanceResult>>> balanceVotes = new ConcurrentHashMap<>();
+    /** Tracks f+1 DECIDED replies for each append requestId. */
+    private final Map<Long, Set<String>> appendVotes = new ConcurrentHashMap<>();
 
     private final AtomicLong nextRequestId = new AtomicLong(0);
 
@@ -85,8 +92,16 @@ public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
     // -------------------------------------------------------------------------
 
     public DepChainClientLibrary(String nodeHost, int nodeClientPort) {
-        this.nodeHost       = nodeHost;
-        this.nodeClientPort = nodeClientPort;
+        this(List.of(new InetSocketAddress(nodeHost, nodeClientPort)), 0);
+    }
+
+    public DepChainClientLibrary(List<InetSocketAddress> targets, int f) {
+        if (targets == null || targets.isEmpty()) {
+            throw new IllegalArgumentException("targets must not be empty");
+        }
+        this.targets = List.copyOf(targets);
+        int desired = Math.max(1, f + 1);
+        this.quorumReplies = Math.min(this.targets.size(), desired);
     }
 
     public void start() throws IOException {
@@ -101,7 +116,7 @@ public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
         receiverThread = new Thread(this::receiveLoop, "DepChainClient-receiver");
         receiverThread.setDaemon(true);
         receiverThread.start();
-        log.info("DepChainClientLibrary started, targeting {}:{}", nodeHost, nodeClientPort);
+        log.info("DepChainClientLibrary started, targets={} quorum={}", targets.size(), quorumReplies);
     }
 
     public void stop() {
@@ -111,6 +126,9 @@ public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
         pendingAppend.clear();
         pendingTx.clear();
         pendingBalance.clear();
+        appendVotes.clear();
+        receiptVotes.clear();
+        balanceVotes.clear();
         if (scheduler != null) { scheduler.shutdownNow(); scheduler = null; }
         if (socket != null && !socket.isClosed()) socket.close();
     }
@@ -132,13 +150,13 @@ public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
         CompletableFuture<TransactionReceipt> future = new CompletableFuture<>();
         String txId = tx.getTxId();
         pendingTx.put(txId, future);
+        future.whenComplete((ok, ex) -> receiptVotes.remove(txId));
 
         String msg = TransactionCodec.buildSubmitMessage(tx);
         byte[] buf = msg.getBytes(StandardCharsets.UTF_8);
-        InetSocketAddress target = target();
 
-        sendRaw(buf, target);
-        scheduleRetries(buf, target, txId, pendingTx, MAX_RETRIES);
+        sendRawToAll(buf);
+        scheduleRetries(buf, txId, pendingTx, MAX_RETRIES);
         scheduleTimeout(future, txId, pendingTx);
         return future;
     }
@@ -252,13 +270,13 @@ public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
     public CompletableFuture<BalanceResult> queryBalance(String address) {
         CompletableFuture<BalanceResult> future = new CompletableFuture<>();
         pendingBalance.put(address, future);
+        future.whenComplete((ok, ex) -> balanceVotes.remove(address));
 
         String msg = TransactionCodec.buildQueryBalanceMessage(address);
         byte[] buf = msg.getBytes(StandardCharsets.UTF_8);
-        InetSocketAddress target = target();
 
-        sendRaw(buf, target);
-        scheduleRetries(buf, target, address, pendingBalance, MAX_RETRIES);
+        sendRawToAll(buf);
+        scheduleRetries(buf, address, pendingBalance, MAX_RETRIES);
         scheduleTimeout(future, address, pendingBalance);
         return future;
     }
@@ -272,13 +290,13 @@ public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
         long requestId = nextRequestId.incrementAndGet();
         CompletableFuture<Void> future = new CompletableFuture<>();
         pendingAppend.put(requestId, future);
+        future.whenComplete((ok, ex) -> appendVotes.remove(requestId));
 
         String msg = CMD_APPEND + "\n" + requestId + "\n" + (value != null ? value : "") + "\n";
         byte[] buf = msg.getBytes(StandardCharsets.UTF_8);
-        InetSocketAddress target = target();
 
-        sendRaw(buf, target);
-        scheduleRetries(buf, target, requestId, pendingAppend, MAX_RETRIES);
+        sendRawToAll(buf);
+        scheduleRetries(buf, requestId, pendingAppend, MAX_RETRIES);
         scheduleTimeout(future, requestId, pendingAppend);
         return future;
     }
@@ -294,34 +312,38 @@ public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
                 DatagramPacket packet = new DatagramPacket(buf, buf.length);
                 socket.receive(packet);
                 String raw = new String(packet.getData(), 0, packet.getLength(), StandardCharsets.UTF_8).trim();
-                handleIncoming(raw);
+                String source = packet.getAddress().getHostAddress() + ":" + packet.getPort();
+                handleIncoming(raw, source);
             } catch (Exception ignored) { }
         }
     }
 
-    private void handleIncoming(String raw) {
+    private void handleIncoming(String raw, String source) {
         String[] parts = raw.split("\n", 5);
         if (parts.length < 2) return;
         String cmd = parts[0].trim();
 
         switch (cmd) {
             case TransactionCodec.CMD_COMMITTED,
-                 TransactionCodec.CMD_REJECTED -> handleReceiptReply(parts, raw);
-            case TransactionCodec.CMD_BALANCE_REPLY -> handleBalanceReply(parts);
-            case CMD_DECIDED                        -> handleDecided(parts);
+                 TransactionCodec.CMD_REJECTED -> handleReceiptReply(parts, source);
+            case TransactionCodec.CMD_BALANCE_REPLY -> handleBalanceReply(parts, source);
+            case CMD_DECIDED                        -> handleDecided(parts, source);
             default -> log.debug("Unexpected command: {}", cmd);
         }
     }
 
-    private void handleReceiptReply(String[] parts, String raw) {
+    private void handleReceiptReply(String[] parts, String source) {
         if (parts.length < 3) return;
         String txId = parts[1].trim();
         String json = parts[2].trim();
+        CompletableFuture<TransactionReceipt> future = pendingTx.get(txId);
+        if (future == null) return;
         try {
             TransactionReceipt receipt = TransactionCodec.receiptFromJson(json);
-            CompletableFuture<TransactionReceipt> f = pendingTx.remove(txId);
-            if (f != null) {
-                f.complete(receipt);
+            int agree = registerVote(receiptVotes, txId, json, receipt, source);
+            if (agree >= quorumReplies && pendingTx.remove(txId, future)) {
+                receiptVotes.remove(txId);
+                future.complete(receipt);
                 log.info("receipt {} for txId={} gasUsed={}", receipt.getStatus(), txId, receipt.getGasUsed());
             }
         } catch (Exception e) {
@@ -329,26 +351,37 @@ public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
         }
     }
 
-    private void handleBalanceReply(String[] parts) {
+    private void handleBalanceReply(String[] parts, String source) {
         // BALANCE_REPLY\n<address>\n<balance>\n<height>\n<blockHash>
         if (parts.length < 5) return;
         String address   = parts[1].trim();
+        CompletableFuture<BalanceResult> future = pendingBalance.get(address);
+        if (future == null) return;
         long   balance   = Long.parseLong(parts[2].trim());
         long   height    = Long.parseLong(parts[3].trim());
         String blockHash = parts[4].trim();
-        CompletableFuture<BalanceResult> f = pendingBalance.remove(address);
-        if (f != null) {
-            f.complete(new BalanceResult(address, balance, height, blockHash));
+        BalanceResult result = new BalanceResult(address, balance, height, blockHash);
+        String fingerprint = balance + "|" + height + "|" + blockHash;
+        int agree = registerVote(balanceVotes, address, fingerprint, result, source);
+        if (agree >= quorumReplies && pendingBalance.remove(address, future)) {
+            balanceVotes.remove(address);
+            future.complete(result);
             log.info("BALANCE_REPLY address={} balance={} height={}", address, balance, height);
         }
     }
 
-    private void handleDecided(String[] parts) {
+    private void handleDecided(String[] parts, String source) {
         if (parts.length < 2) return;
         try {
             long requestId = Long.parseLong(parts[1].trim());
-            CompletableFuture<Void> f = pendingAppend.remove(requestId);
-            if (f != null) f.complete(null);
+            CompletableFuture<Void> future = pendingAppend.get(requestId);
+            if (future == null) return;
+            Set<String> responders = appendVotes.computeIfAbsent(requestId, k -> ConcurrentHashMap.newKeySet());
+            responders.add(source);
+            if (responders.size() >= quorumReplies && pendingAppend.remove(requestId, future)) {
+                appendVotes.remove(requestId);
+                future.complete(null);
+            }
         } catch (Exception ignored) { }
     }
 
@@ -356,15 +389,14 @@ public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
     // Retry / timeout helpers
     // -------------------------------------------------------------------------
 
-    private <K, V> void scheduleRetries(byte[] buf, InetSocketAddress target,
-                                         K key, Map<K, ?> pending, int maxRetries) {
+    private <K, V> void scheduleRetries(byte[] buf, K key, Map<K, ?> pending, int maxRetries) {
         ScheduledExecutorService s = scheduler;
         if (s == null) return;
         for (int i = 1; i <= maxRetries; i++) {
             final int attempt = i;
             s.schedule(() -> {
                 if (pending.containsKey(key)) {
-                    sendRaw(buf, target);
+                    sendRawToAll(buf);
                     log.debug("retry {} for key={}", attempt, key);
                 }
             }, RETRY_INTERVAL_MS * i, TimeUnit.MILLISECONDS);
@@ -387,8 +419,10 @@ public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
     // Helpers
     // -------------------------------------------------------------------------
 
-    private InetSocketAddress target() {
-        return new InetSocketAddress(nodeHost, nodeClientPort);
+    private void sendRawToAll(byte[] buf) {
+        for (InetSocketAddress target : targets) {
+            sendRaw(buf, target);
+        }
     }
 
     private void sendRaw(byte[] buf, InetSocketAddress target) {
@@ -398,6 +432,22 @@ public class DepChainClientLibrary implements ClientLibrary, AutoCloseable {
             s.send(new DatagramPacket(buf, buf.length, target.getAddress(), target.getPort()));
         } catch (Exception e) {
             log.warn("Send failed: {}", e.getMessage());
+        }
+    }
+
+    private <K, V> int registerVote(Map<K, Map<String, ReplyVote<V>>> votes, K key, String fingerprint, V value, String source) {
+        Map<String, ReplyVote<V>> byFingerprint = votes.computeIfAbsent(key, k -> new ConcurrentHashMap<>());
+        ReplyVote<V> vote = byFingerprint.computeIfAbsent(fingerprint, fp -> new ReplyVote<>(value));
+        vote.responders.add(source);
+        return vote.responders.size();
+    }
+
+    private static final class ReplyVote<V> {
+        private final V value;
+        private final Set<String> responders = ConcurrentHashMap.newKeySet();
+
+        private ReplyVote(V value) {
+            this.value = value;
         }
     }
 

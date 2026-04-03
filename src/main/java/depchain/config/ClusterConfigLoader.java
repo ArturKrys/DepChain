@@ -85,6 +85,25 @@ public final class ClusterConfigLoader {
         return new SystemConfig(n, f, serverNodes, clientId, null);
     }
 
+    public SystemConfig loadClusterView() throws Exception {
+        ClusterConfigFile file = parseConfig();
+        if (file.servers == null || file.servers.isEmpty()) {
+            throw new IllegalArgumentException("No servers defined in " + configPath);
+        }
+
+        List<NodeInfo> serverNodes = new ArrayList<>();
+        for (ClusterNodeEntry e : file.servers) {
+            PublicKey pub = PemKeyLoader.loadPublicKey(e.publicKeyPath);
+            serverNodes.add(new NodeInfo(e.id,
+                    new java.net.InetSocketAddress(e.host, e.port),
+                    pub));
+        }
+
+        int n = serverNodes.size();
+        int f = (n - 1) / 3;
+        return new SystemConfig(n, f, serverNodes, -1, null);
+    }
+
     private ClusterConfigFile parseConfig() throws IOException {
         try (Reader r = Files.newBufferedReader(configPath)) {
             return new Gson().fromJson(r, ClusterConfigFile.class);

@@ -1,13 +1,20 @@
 package depchain.client;
 
 import depchain.blockchain.AbiEncoder;
+import depchain.config.ClusterConfigLoader;
+import depchain.config.NodeInfo;
+import depchain.config.SystemConfig;
 import depchain.crypto.PemKeyLoader;
+import depchain.server.ClientRequestHandler;
 import depchain.tx.TransactionReceipt;
 import org.apache.tuweni.bytes.Bytes;
 
 import java.io.PrintStream;
+import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.security.PrivateKey;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Scanner;
 
@@ -52,7 +59,7 @@ public class ClientApp {
 
         String command = args[2].toLowerCase(Locale.ROOT);
 
-        try (DepChainClientLibrary client = new DepChainClientLibrary(host, clientPort)) {
+        try (DepChainClientLibrary client = createClient(host, clientPort)) {
             client.start();
 
             switch (command) {
@@ -74,7 +81,7 @@ public class ClientApp {
     }
 
     public static void runInteractive(String host, int clientPort) {
-        try (DepChainClientLibrary client = new DepChainClientLibrary(host, clientPort);
+        try (DepChainClientLibrary client = createClient(host, clientPort);
              Scanner scanner = new Scanner(System.in)) {
             client.start();
             System.out.println("DepChain interactive client");
@@ -317,9 +324,25 @@ public class ClientApp {
         out.println("  quit");
     }
 
-    // -------------------------------------------------------------------------
-    // Helpers
-    // -------------------------------------------------------------------------
+    private static DepChainClientLibrary createClient(String host, int clientPort) {
+        Path configPath = Path.of("config", "cluster-config.json");
+        try {
+            SystemConfig config = new ClusterConfigLoader(configPath).loadClusterView();
+            List<InetSocketAddress> targets = new ArrayList<>();
+            for (NodeInfo node : config.getMembers()) {
+                InetSocketAddress nodeAddr = node.getAddress();
+                targets.add(new InetSocketAddress(
+                        nodeAddr.getHostString(),
+                        nodeAddr.getPort() + ClientRequestHandler.CLIENT_PORT_OFFSET));
+            }
+            if (!targets.isEmpty()) {
+                return new DepChainClientLibrary(targets, config.getF());
+            }
+        } catch (Exception e) {
+            System.err.println("Warning: could not load " + configPath + ", falling back to single target: " + e.getMessage());
+        }
+        return new DepChainClientLibrary(host, clientPort);
+    }
 
     private static void printReceipt(TransactionReceipt receipt) {
         System.out.println("Status:      " + receipt.getStatus());
