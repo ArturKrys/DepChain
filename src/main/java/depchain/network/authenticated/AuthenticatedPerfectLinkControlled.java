@@ -128,7 +128,7 @@ public class AuthenticatedPerfectLinkControlled implements Listener {
         InetSocketAddress srcAddress = (InetSocketAddress) packet.getSocketAddress();
         NodeInfo srcNode = this.config.getByAddress(srcAddress);
         if (srcNode == null) {
-            log.debug(this.nodeId, "No node associated with the address " + packet.getAddress().getHostName() + ":" + packet.getPort()); // TODO byzantine
+            log.debug(this.nodeId, "No node associated with the address " + packet.getAddress().getHostName() + ":" + packet.getPort()); 
             return false;
         }
 
@@ -136,13 +136,13 @@ public class AuthenticatedPerfectLinkControlled implements Listener {
         try {
             keyExchange = Message.deserialize(packet.getData());
         } catch (Exception e) {
-            log.debug(this.nodeId, "Handshake has an incorrect format"); // TODO byzantine
+            log.debug(this.nodeId, "Handshake has an incorrect format"); 
             return false;
         }
 
         int srcId = keyExchange.srcId;
         if (srcId != srcNode.getId()) {
-            log.debug(this.nodeId, "The srcId in the message does not match the source node id"); // TODO byzantine
+            log.debug(this.nodeId, "The srcId in the message does not match the source node id"); 
             return false;
         }
 
@@ -218,8 +218,8 @@ public class AuthenticatedPerfectLinkControlled implements Listener {
                 Message stored = buffer.get(seqNum);
                 if (stored != null) {
                     if (!stored.equals(keyExchange)) {
-                        log.debug(this.nodeId, "Stored message does not match the received one"); // TODO byzantine
-                        // log.debug(this.nodeId, "Stored message (" + stored.toString() + ") does not match the received one (" + keyExchange.toString() + ")"); // TODO byzantine
+                        log.debug(this.nodeId, "Stored message does not match the received one"); 
+                        // log.debug(this.nodeId, "Stored message (" + stored.toString() + ") does not match the received one (" + keyExchange.toString() + ")"); 
                     }
                 } else {
                     buffer.put(seqNum, keyExchange);
@@ -296,8 +296,8 @@ public class AuthenticatedPerfectLinkControlled implements Listener {
                 Message stored = buffer.get(seqNum);
                 if (stored != null) {
                     if (!stored.equals(keyExchange)) {
-                        log.debug(this.nodeId, "Stored message does not match the received one"); // TODO byzantine
-                        // log.debug(this.nodeId, "Stored message (" + stored.toString() + ") does not match the received one (" + keyExchange.toString() + ")"); // TODO byzantine
+                        log.debug(this.nodeId, "Stored message does not match the received one"); 
+                        // log.debug(this.nodeId, "Stored message (" + stored.toString() + ") does not match the received one (" + keyExchange.toString() + ")"); 
                     }
                 } else {
                     buffer.put(seqNum, keyExchange);
@@ -373,7 +373,7 @@ public class AuthenticatedPerfectLinkControlled implements Listener {
     public synchronized void deliver(DatagramPacket packet) {
         NodeInfo src = this.config.getByAddress((InetSocketAddress) packet.getSocketAddress());
         if (src == null) {
-            log.debug(this.nodeId, "No node associated with the address " + packet.getAddress().getHostAddress() + ":" + packet.getPort()); // TODO byzantine
+            log.debug(this.nodeId, "No node associated with the address " + packet.getAddress().getHostAddress() + ":" + packet.getPort()); 
             return;
         }
 
@@ -382,7 +382,7 @@ public class AuthenticatedPerfectLinkControlled implements Listener {
             int srcId = msg.srcId;
 
             if (srcId != src.getId()) {
-                log.debug(this.nodeId, "The srcId in the message does not match the source node id"); // TODO byzantine
+                log.debug(this.nodeId, "The srcId in the message does not match the source node id"); 
                 return;
             }
 
@@ -393,7 +393,7 @@ public class AuthenticatedPerfectLinkControlled implements Listener {
             }
 
             if (!Crypto.verifyHmac(msg.serializeWithoutAuthenticity(), secret, msg.authenticity)) {
-                log.debug(this.nodeId, "Message MAC does not match the message payload"); // TODO byzantine
+                log.debug(this.nodeId, "Message MAC does not match the message payload"); 
                 return;
             }
 
@@ -417,8 +417,8 @@ public class AuthenticatedPerfectLinkControlled implements Listener {
             Message stored = buffer.get(seqNum);
             if (stored != null) {
                 if (!stored.equals(msg)) {
-                    log.debug(this.nodeId, "Stored message does not match the received one"); // TODO byzantine
-                    // log.debug(this.nodeId, "Stored message (" + stored.toString() + ") does not match the received one (" + msg.toString() + ")"); // TODO byzantine
+                    log.debug(this.nodeId, "Stored message does not match the received one"); 
+                    // log.debug(this.nodeId, "Stored message (" + stored.toString() + ") does not match the received one (" + msg.toString() + ")"); 
                 }
             } else {
                 buffer.put(seqNum, msg);
@@ -451,7 +451,7 @@ public class AuthenticatedPerfectLinkControlled implements Listener {
     public synchronized void deliverAck(DatagramPacket packet) throws Exception {
         NodeInfo src = this.config.getByAddress((InetSocketAddress) packet.getSocketAddress());
         if (src == null) {
-            log.debug(this.nodeId, "No node associated with the address " + packet.getAddress().getHostName() + ":" + packet.getPort()); // TODO byzantine
+            log.debug(this.nodeId, "No node associated with the address " + packet.getAddress().getHostName() + ":" + packet.getPort()); 
             return;
         }
 
@@ -460,7 +460,7 @@ public class AuthenticatedPerfectLinkControlled implements Listener {
             int srcId = ack.srcId;
 
             if (srcId != src.getId()) {
-                log.debug(this.nodeId, "The srcId in the message does not match the source node id"); // TODO byzantine
+                log.debug(this.nodeId, "The srcId in the message does not match the source node id"); 
                 return;
             }
 
@@ -471,7 +471,7 @@ public class AuthenticatedPerfectLinkControlled implements Listener {
             }
 
             if (!Crypto.verifyHmac(ack.serializeWithoutMac(), secret, ack.mac)) {
-                log.debug(this.nodeId, "ACK MAC does not match the ACK payload"); // TODO byzantine
+                log.debug(this.nodeId, "ACK MAC does not match the ACK payload"); 
                 return;
             }
 

@@ -63,7 +63,7 @@ public class NodeServer {
     public void start() throws SocketException, IOException {
         final EvmBlockchainService evmServiceRef;
         /*
-         * Cluster deployments (cluster-config.json with client keys) use the full Stage 2 EVM service.
+         * Cluster deployments (cluster-config.json with client keys) use the full EVM service.
          * In-process demos and HotStuff JUnit tests use SystemConfig.createDemoConfigsWithKeys() with no
          * clients — keep the lightweight append-only service so nodes start quickly and consensus tests
          * do not time out while each node runs Besu genesis IST deploy sequentially.
