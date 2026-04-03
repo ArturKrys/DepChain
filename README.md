@@ -199,12 +199,10 @@ mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.
 
 ### Example:
 
-Assuming:
-- `CLIENT0 = ab65ee08660fe5b869c44bbaeab3eaa4f3508c96`
-- `PEER = 0123456789abcdef0123456789abcdef01234567` (new temporary receiver)
-- `IST = 1111111111111111111111111111111111111111`
-- node0 client port: `19000` (node0 server port 9000 + 10000)
-- private key: `config/keys/clients/client-0/private.pem`
+Using values from `config/genesis.json`:
+- `CLIENT0 = 9806446d7cdb8eb6ae6a86c93e5eb3313eec7425
+- `CLIENT1 = 62a74912bfa591bcabcbdd2bafaccc6944466235`
+- `IST_COIN = 1111111111111111111111111111111111111111`
 
 ```bash
 # Step 1: Generate keys + config + genesis
@@ -219,19 +217,64 @@ mvn exec:java "-Dexec.mainClass=depchain.Main" "-Dexec.args=server 1"
 mvn exec:java "-Dexec.mainClass=depchain.Main" "-Dexec.args=server 2"
 mvn exec:java "-Dexec.mainClass=depchain.Main" "-Dexec.args=server 3"
 
-# Step 4: run client operations
-mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 balance ab65ee08660fe5b869c44bbaeab3eaa4f3508c96"
+# Step 4: Start interactive client
+mvn exec:java "-Dexec.mainClass=depchain.Main" "-Dexec.args=client 0"
+```
 
-mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 transfer ab65ee08660fe5b869c44bbaeab3eaa4f3508c96 0123456789abcdef0123456789abcdef01234567 1000 0 1 21000 config/keys/clients/client-0/private.pem"
+**Step a: Check balance of client-0**
 
-mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 balance ab65ee08660fe5b869c44bbaeab3eaa4f3508c96"
+```
+Operation: balance
 
-mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 ist-transfer 1111111111111111111111111111111111111111 ab65ee08660fe5b869c44bbaeab3eaa4f3508c96 0123456789abcdef0123456789abcdef01234567 500 1 1 200000 config/keys/clients/client-0/private.pem"
+address: 9806446d7cdb8eb6ae6a86c93e5eb3313eec7425
+```
 
-mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 ist-approve 1111111111111111111111111111111111111111 ab65ee08660fe5b869c44bbaeab3eaa4f3508c96 0123456789abcdef0123456789abcdef01234567 250 2 1 200000 config/keys/clients/client-0/private.pem"
+Expected output: Balance of DepCoin in base units.
 
-# Step 5: verify with balance again
-mvn exec:java "-Dexec.mainClass=depchain.client.ClientApp" "-Dexec.args=127.0.0.1 19000 balance ab65ee08660fe5b869c44bbaeab3eaa4f3508c96"
+**Step b: Transfer DepCoin from client-0 to client-1**
+
+```
+Operation: transfer
+
+from: 9806446d7cdb8eb6ae6a86c93e5eb3313eec7425
+to: 62a74912bfa591bcabcbdd2bafaccc6944466235
+amount: 1000
+gasPrice: 1
+gasLimit: 21000
+```
+
+**Step c: Check balance of client-0 after transfer**
+
+```
+Operation: balance
+
+address: 9806446d7cdb8eb6ae6a86c93e5eb3313eec7425
+```
+
+**Step d: Transfer IST Coin from client-0 to client-1**
+
+```
+Operation: ist-transfer
+
+istCoinAddress: 1111111111111111111111111111111111111111
+from: 9806446d7cdb8eb6ae6a86c93e5eb3313eec7425
+to: 62a74912bfa591bcabcbdd2bafaccc6944466235
+amount: 500
+gasPrice: 1
+gasLimit: 200000
+```
+
+**Step e: Approve IST Coin allowance for client-1**
+
+```
+Operation: ist-approve
+
+istCoinAddress: 1111111111111111111111111111111111111111
+from: 9806446d7cdb8eb6ae6a86c93e5eb3313eec7425
+spender: 62a74912bfa591bcabcbdd2bafaccc6944466235
+amount: 250
+gasPrice: 1
+gasLimit: 200000
 ```
 
 ---
