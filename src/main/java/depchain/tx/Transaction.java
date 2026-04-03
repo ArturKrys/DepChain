@@ -4,7 +4,7 @@ import java.util.Arrays;
 import java.util.Objects;
 
 /**
- * Immutable representation of a Stage-2 DepChain transaction.
+ * Immutable representation of a transaction.
  *
  * <p>Field semantics:
  * <ul>

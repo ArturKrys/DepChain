@@ -21,7 +21,7 @@
     </properties>
 
     <dependencies>
-        <!-- JSON serialization (Stage 1 + Stage 2) -->
+        <!-- JSON serialization -->
         <dependency>
             <groupId>com.google.code.gson</groupId>
             <artifactId>gson</artifactId>

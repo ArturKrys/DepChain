@@ -32,12 +32,12 @@ public class ClientRequestHandler {
     private final int port;
     private final BlockchainService blockchainService;
 
-    /** Stage 2 EVM service — set after construction via {@link #setEvmService}. */
+    /** EVM service — set after construction via {@link #setEvmService}. */
     private volatile EvmBlockchainService evmService;
 
-    /** Stage 1: pending append requests keyed by requestId. */
+    /** Pending append requests keyed by requestId. */
     private final Map<Long, InetSocketAddress> pendingByRequestId = new ConcurrentHashMap<>();
-    /** Stage 2: pending SUBMIT_TX requests keyed by txId. */
+    /** Pending SUBMIT_TX requests keyed by txId. */
     private final Map<String, InetSocketAddress> pendingByTxId = new ConcurrentHashMap<>();
 
     private volatile DatagramSocket socket;
@@ -61,7 +61,7 @@ public class ClientRequestHandler {
         }
     }
 
-    /** Sets the Stage 2 EVM service, enabling SUBMIT_TX and QUERY_BALANCE handling. */
+    /** Sets the EVM service, enabling SUBMIT_TX and QUERY_BALANCE handling. */
     public void setEvmService(EvmBlockchainService evmService) {
         this.evmService = evmService;
     }
@@ -119,13 +119,13 @@ public class ClientRequestHandler {
                 String cmd = parts[0].trim();
 
                 if (CMD_APPEND.equals(cmd) && parts.length >= 3) {
-                    // Stage 1 backward-compatible path
+                    //  Backward-compatible path
                     handleAppend(parts, clientAddr, from, msg);
                 } else if (TransactionCodec.CMD_SUBMIT_TX.equals(cmd) && evmService != null) {
-                    // Stage 2: submit a signed transaction
+                    // Submit a signed transaction
                     handleSubmitTx(parts, clientAddr, from);
                 } else if (TransactionCodec.CMD_QUERY_BALANCE.equals(cmd) && evmService != null) {
-                    // Stage 2: read DepCoin balance
+                    // Read DepCoin balance
                     handleQueryBalance(parts, clientAddr);
                 }
             } catch (Exception ignored) { }
