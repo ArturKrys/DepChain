@@ -105,7 +105,6 @@ public class StubbornLinkTest {
         received.poll(TIMEOUT, TimeUnit.MILLISECONDS);
         sendHandle.cancel(true); // simulate a ACK that leads to the stopping of the message resending
 
-        // in theory this could fail but it is statistically improbable
         assertTrue(received.size() + 1 > 0, "Violation of property SL1: stubborn delivery (see line 99 of StubbornLinkTest.java)");
 
         for (DatagramPacket packet : received) {
