@@ -1,9 +1,10 @@
 package depchain;
 
-import depchain.client.DepChainClientLibrary;
+import depchain.client.ClientApp;
 import depchain.config.ClusterConfigLoader;
 import depchain.config.NodeInfo;
 import depchain.config.SystemConfig;
+import depchain.crypto.JavaCryptoProvider;
 import depchain.server.ClientRequestHandler;
 import depchain.server.NodeServer;
 import depchain.util.Log;
@@ -12,9 +13,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.util.Optional;
-import java.util.Scanner;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 
 /**
  * Entry point for DepChain: starts either a consensus server or a client,
@@ -144,6 +143,7 @@ public class Main {
             return;
         }
 
+        JavaCryptoProvider crypto = new JavaCryptoProvider();
         NodeServer server = new NodeServer(config);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -196,8 +196,6 @@ public class Main {
             return;
         }
 
-        // For now we use node 0 as the initial leader to send client requests to.
-        // NOTE: CHANGE THIS LATER
         NodeInfo leaderOpt = config.getById(0);
         if (leaderOpt == null) {
             LOG.error("Leader node with id 0 not found in configuration");
@@ -212,56 +210,7 @@ public class Main {
         LOG.info("Starting client {} (debug={})", clientId, debug);
         LOG.info("Using leader {} on client port {}", host + ":" + leaderAddr.getPort(), clientPort);
 
-        try (DepChainClientLibrary client = new DepChainClientLibrary(host, clientPort);
-             Scanner scanner = new Scanner(System.in)) {
-
-            client.start();
-            LOG.info("Client started. Type messages to append, or 'quit' to exit.");
-
-            while (true) {
-                System.out.print("> ");
-                if (!scanner.hasNextLine()) {
-                    LOG.info("Input stream closed, shutting down client.");
-                    break;
-                }
-
-                String line = scanner.nextLine();
-                if (line == null) {
-                    continue;
-                }
-                line = line.trim();
-
-                if (line.isEmpty()) {
-                    continue;
-                }
-                if ("quit".equalsIgnoreCase(line) || "exit".equalsIgnoreCase(line)) {
-                    LOG.info("Received '{}' command, exiting client.", line);
-                    break;
-                }
-
-                try {
-                    client.append(line).get();
-                    LOG.info("Append decided for value: '{}'", line);
-                } catch (ExecutionException e) {
-                    Throwable cause = e.getCause() != null ? e.getCause() : e;
-                    String causeName = cause.getClass().getSimpleName();
-                    if (causeName.contains("Timeout")) {
-                        LOG.warn("Timeout waiting for decision for value: '{}'", line);
-                    } else {
-                        LOG.error("Error while waiting for decision for value '{}': {}", line, cause.getMessage());
-                    }
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    LOG.warn("Client interrupted while waiting for decision");
-                    break;
-                } catch (Exception e) {
-                    LOG.error("Unexpected error while sending value '{}': {}", line, e.getMessage());
-                }
-            }
-        } catch (IOException e) {
-            LOG.error("Failed to start client networking", e);
-            System.exit(1);
-        }
+        ClientApp.runInteractive(host, clientPort);
 
         LOG.info("Client {} stopped.", clientId);
     }

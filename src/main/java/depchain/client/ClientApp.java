@@ -1,15 +1,15 @@
 package depchain.client;
 
 import depchain.blockchain.AbiEncoder;
-import depchain.blockchain.GenesisLoader;
 import depchain.crypto.PemKeyLoader;
 import depchain.tx.TransactionReceipt;
 import org.apache.tuweni.bytes.Bytes;
 
+import java.io.PrintStream;
 import java.nio.file.Path;
 import java.security.PrivateKey;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeoutException;
+import java.util.Locale;
+import java.util.Scanner;
 
 /**
  * Command-line client for DepChain Stage 2.
@@ -37,14 +37,20 @@ import java.util.concurrent.TimeoutException;
 public class ClientApp {
 
     public static void main(String[] args) {
-        if (args.length < 3) {
+        if (args.length < 2) {
             printUsage();
             System.exit(1);
         }
 
         String host       = args[0];
         int    clientPort = Integer.parseInt(args[1]);
-        String command    = args[2].toLowerCase();
+
+        if (args.length == 2) {
+            runInteractive(host, clientPort);
+            return;
+        }
+
+        String command = args[2].toLowerCase(Locale.ROOT);
 
         try (DepChainClientLibrary client = new DepChainClientLibrary(host, clientPort)) {
             client.start();
@@ -59,6 +65,48 @@ public class ClientApp {
                     System.err.println("Unknown command: " + command);
                     printUsage();
                     System.exit(1);
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Error: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    public static void runInteractive(String host, int clientPort) {
+        try (DepChainClientLibrary client = new DepChainClientLibrary(host, clientPort);
+             Scanner scanner = new Scanner(System.in)) {
+            client.start();
+            System.out.println("DepChain interactive client");
+            System.out.println("Commands: balance, transfer, ist-transfer, ist-approve, append, help, quit");
+
+            while (true) {
+                System.out.print("> ");
+                if (!scanner.hasNextLine()) {
+                    System.out.println("Input closed, exiting.");
+                    return;
+                }
+
+                String command = scanner.nextLine().trim();
+                if (command.isEmpty()) {
+                    continue;
+                }
+
+                String normalized = command.toLowerCase(Locale.ROOT);
+                if (isExitCommand(normalized)) {
+                    return;
+                }
+                if ("help".equals(normalized)) {
+                    printInteractiveHelp(System.out);
+                    continue;
+                }
+
+                try {
+                    runInteractiveCommand(client, scanner, normalized);
+                } catch (IllegalArgumentException e) {
+                    System.err.println(e.getMessage());
+                } catch (Exception e) {
+                    System.err.println("Error: " + e.getMessage());
                 }
             }
         } catch (Exception e) {
@@ -142,6 +190,131 @@ public class ClientApp {
         for (int i = 4; i < args.length; i++) value.append(" ").append(args[i]);
         client.append(value.toString()).get();
         System.out.println("Decided: " + value);
+    }
+
+    private static void runInteractiveCommand(DepChainClientLibrary client, Scanner scanner, String command)
+            throws Exception {
+        switch (command) {
+            case "balance" -> interactiveBalance(client, scanner);
+            case "transfer" -> interactiveTransferDepCoin(client, scanner);
+            case "ist-transfer" -> interactiveTransferIst(client, scanner);
+            case "ist-approve" -> interactiveApproveIst(client, scanner);
+            case "append" -> interactiveAppend(client, scanner);
+            default -> {
+                System.err.println("Unknown command: " + command);
+                printInteractiveHelp(System.out);
+            }
+        }
+    }
+
+    private static void interactiveBalance(DepChainClientLibrary client, Scanner scanner) throws Exception {
+        String address = prompt(scanner, "address");
+        if (address == null) {
+            return;
+        }
+
+        DepChainClientLibrary.BalanceResult result = client.queryBalance(address).get();
+        System.out.println("Address:    " + result.getAddress());
+        System.out.println("DepCoin:    " + result.getDepCoinBalance());
+        System.out.println("BlockHeight:" + result.getBlockHeight());
+        System.out.println("BlockHash:  " + result.getBlockHash());
+    }
+
+    private static void interactiveTransferDepCoin(DepChainClientLibrary client, Scanner scanner) throws Exception {
+        String from = prompt(scanner, "from");
+        String to = prompt(scanner, "to");
+        long amount = promptLong(scanner, "amount");
+        long nonce = promptLong(scanner, "nonce");
+        long gasPrice = promptLong(scanner, "gasPrice");
+        long gasLimit = promptLong(scanner, "gasLimit");
+        PrivateKey privateKey = loadPrivateKey(prompt(scanner, "privateKeyPath"));
+
+        TransactionReceipt receipt = client.transferDepCoin(from, to, amount, nonce, gasPrice, gasLimit, privateKey).get();
+        printReceipt(receipt);
+    }
+
+    private static void interactiveTransferIst(DepChainClientLibrary client, Scanner scanner) throws Exception {
+        String istAddr = prompt(scanner, "istCoinAddress");
+        String from = prompt(scanner, "from");
+        String to = prompt(scanner, "to");
+        long amount = promptLong(scanner, "amount");
+        long nonce = promptLong(scanner, "nonce");
+        long gasPrice = promptLong(scanner, "gasPrice");
+        long gasLimit = promptLong(scanner, "gasLimit");
+        PrivateKey privateKey = loadPrivateKey(prompt(scanner, "privateKeyPath"));
+
+        TransactionReceipt receipt = client.transferIstCoin(istAddr, from, to, amount, nonce, gasPrice, gasLimit, privateKey).get();
+        printReceipt(receipt);
+    }
+
+    private static void interactiveApproveIst(DepChainClientLibrary client, Scanner scanner) throws Exception {
+        String istAddr = prompt(scanner, "istCoinAddress");
+        String from = prompt(scanner, "from");
+        String spender = prompt(scanner, "spender");
+        long amount = promptLong(scanner, "amount");
+        long nonce = promptLong(scanner, "nonce");
+        long gasPrice = promptLong(scanner, "gasPrice");
+        long gasLimit = promptLong(scanner, "gasLimit");
+        PrivateKey privateKey = loadPrivateKey(prompt(scanner, "privateKeyPath"));
+
+        TransactionReceipt receipt = client.approveIstCoin(istAddr, from, spender, amount, nonce, gasPrice, gasLimit, privateKey).get();
+        printReceipt(receipt);
+    }
+
+    private static void interactiveAppend(DepChainClientLibrary client, Scanner scanner) throws Exception {
+        String value = prompt(scanner, "value");
+        if (value == null) {
+            return;
+        }
+
+        client.append(value).get();
+        System.out.println("Decided: " + value);
+    }
+
+    private static String prompt(Scanner scanner, String label) {
+        System.out.print(label + ": ");
+        if (!scanner.hasNextLine()) {
+            return null;
+        }
+
+        String value = scanner.nextLine().trim();
+        if (value.equalsIgnoreCase("quit") || value.equalsIgnoreCase("exit")) {
+            return null;
+        }
+
+        return value;
+    }
+
+    private static long promptLong(Scanner scanner, String label) {
+        String raw = prompt(scanner, label);
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalArgumentException("Missing value for " + label);
+        }
+
+        return Long.parseLong(raw);
+    }
+
+    private static PrivateKey loadPrivateKey(String keyPath) throws Exception {
+        if (keyPath == null || keyPath.isBlank()) {
+            throw new IllegalArgumentException("Missing privateKeyPath");
+        }
+
+        return PemKeyLoader.loadPrivateKey(Path.of(keyPath));
+    }
+
+    private static boolean isExitCommand(String command) {
+        return "quit".equals(command) || "exit".equals(command);
+    }
+
+    private static void printInteractiveHelp(PrintStream out) {
+        out.println("Commands:");
+        out.println("  balance");
+        out.println("  transfer");
+        out.println("  ist-transfer");
+        out.println("  ist-approve");
+        out.println("  append");
+        out.println("  help");
+        out.println("  quit");
     }
 
     // -------------------------------------------------------------------------
