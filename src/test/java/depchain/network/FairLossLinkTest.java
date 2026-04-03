@@ -68,7 +68,6 @@ public class FairLossLinkTest {
                 }
             }
 
-            // in theory this could fail but it is statistically improbable
             assertTrue(received.size() > 0, "Violation of property FLL1: fair loss");
 
             assertTrue(received.size() <= sent, "Violation of property FLL2: finite duplication");
