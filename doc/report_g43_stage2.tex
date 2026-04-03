@@ -27,9 +27,9 @@ DepChain is a permissioned blockchain built in two stages. Stage~1 implements
 a BFT consensus layer based on Basic HotStuff over authenticated UDP links,
 with a timeout-based failure detector and leader rotation. This report describes
 the improvements made to Stage~1 to fully realise its Byzantine fault tolerance
-guarantees---namely, RSA vote signature verification, threshold Quorum
+guarantees, namely, RSA vote signature verification, threshold Quorum
 Certificate (QC) signatures (T-of-N Ed25519), and activated intrusive tests and
-demos---and the full Stage~2 transaction layer: typed transactions, a native
+demos, and the full Stage~2 transaction layer: typed transactions, a native
 currency (DepCoin) for fees, an ERC-20 token (IST Coin) deployed at genesis,
 deterministic execution via the Hyperledger Besu EVM, a fee-ordered mempool
 feeding multi-transaction blocks, and JSON persistence of blocks and state
@@ -67,8 +67,8 @@ never verified those signatures before counting them towards a quorum; this
 allowed a Byzantine node to cast votes on behalf of another node without
 detection. Similarly, Quorum Certificates carried a signature field that was
 left null, so replicas had no way to authenticate the QC produced by the
-leader. The \texttt{NetworkController}---intended to inject faults for
-intrusive tests---was instantiated but never wired into the \texttt{FairLossLink},
+leader. The \texttt{NetworkController}, intended to inject faults for
+intrusive tests, was instantiated but never wired into the \texttt{FairLossLink},
 making fault injection a no-op. All intrusive tests in
 \texttt{HotStuffConsensusTest} and all three demo applications were
 commented out. Additionally, the \texttt{waitForCount} synchronisation method
@@ -92,7 +92,7 @@ threshold signature. This QC signature can only be produced with the
 cooperation of at least $T = 2f+1$ distinct nodes; a Byzantine leader cannot
 forge a QC without controlling a quorum. Replicas verify the QC signature
 against the shared Ed25519 public key before processing any PREPARE,
-PRE-COMMIT, or COMMIT message---providing authentication of the quorum
+PRE-COMMIT, or COMMIT message, providing authentication of the quorum
 certificate. Individual vote authenticity is still protected by per-vote RSA
 signatures (see below).
 
@@ -235,9 +235,16 @@ Each block is persisted as a JSON file whose structure is compatible with the
 genesis format. It records the block height, the previous block hash (SHA-256
 over previous hash, height, and ordered transaction ids), the list of
 transactions and receipts, and a snapshot of touched accounts (DepCoin balance
-and nonce per address). On restart, the node replays persisted blocks---applying
-state snapshots rather than re-executing EVM code---and resumes from the last
+and nonce per address). On restart, the node replays persisted blocks (applying
+state snapshots rather than re-executing EVM code) and resumes from the last
 committed height.
+
+ The mempool retains accepted transactions until they are included in a decided 
+ block (or removed after execution). There is no time-to-live (TTL): a 
+ client may time out waiting for a UDP reply while the transaction remains pending. 
+ Idempotent client retries mitigate duplicate rejections, but eviction by age or 
+ explicit cancellation is not implemented. Adding a mempool timeout or deadline field 
+ on transactions would be straightforward future work.
 
 %==============================================================================
 \section{Smart Contract: IST Coin}
@@ -245,9 +252,9 @@ committed height.
 
 IST Coin is an ERC-20 token written in Solidity: name \emph{IST Coin}, symbol
 \emph{IST}, 2 decimal places, total supply 100\,000\,000 units (1\,000\,000\,000\,000\,000
-in base units). To mitigate \emph{approval frontrunning}---where a spender
+in base units). To mitigate \emph{approval frontrunning} (where a spender
 observes a pending allowance reduction and races to spend the old allowance
-before the new one is set---the contract requires the existing allowance to be
+before the new one is set) the contract requires the existing allowance to be
 zero before setting any new non-zero value. \texttt{increaseAllowance} and
 \texttt{decreaseAllowance} are provided as safe alternatives. The contract is
 compiled to EVM bytecode and deployed deterministically at genesis. Execution
@@ -272,12 +279,12 @@ after the consensus decision.
 %==============================================================================
 
 Before a transaction enters the mempool, \texttt{TransactionValidator} applies
-four layers: (i)~\emph{structural}---required fields present, addresses 40 hex
+four layers: (i)~\emph{structural}: required fields present, addresses 40 hex
 chars, \texttt{gasPrice} $\ge 1$, \texttt{gasLimit} $> 0$, non-negative value
-and nonce; (ii)~\emph{txId integrity}---the declared \texttt{txId} is
-recomputed and compared; (iii)~\emph{cryptographic}---the RSA signature over
+and nonce; (ii)~\emph{txId integrity}: the declared \texttt{txId} is
+recomputed and compared; (iii)~\emph{cryptographic}: the RSA signature over
 canonical bytes is verified against the public key registered for \texttt{from};
-(iv)~\emph{state}---the declared nonce matches the account's expected nonce, and
+(iv)~\emph{state}: the declared nonce matches the account's expected nonce, and
 the DepCoin balance covers the maximum fee plus the value transfer. A
 transaction failing any check receives an immediate rejection receipt and is
 never proposed. Defence-in-depth checks on nonce and balance are repeated at
