@@ -9,6 +9,8 @@
 \usepackage{url}
 \usepackage{graphicx}
 \usepackage{booktabs}
+\usepackage{microtype}
+\setlength{\emergencystretch}{3em}
 
 \begin{document}
 
@@ -95,6 +97,38 @@ certificate. Individual vote authenticity is still protected by per-vote RSA
 signatures (see below).
 
 %------------------------------------------------------------------------------
+\subsection{Client-to-Server Communication Hardening}
+%------------------------------------------------------------------------------
+
+In Stage 1, the client sent transactions to only one node. This created a single 
+point of failure: if the targeted node was a Byzantine leader, it could silently 
+drop the transaction, preventing it from ever reaching consensus. To resolve this, 
+the communication model was updated so that the client now broadcasts to all $n$ servers. 
+We considered having the client send to only $f+1$ nodes, which 
+theoretically ensures at least one honest node receives the transaction (since there are at 
+most $f$ Byzantine nodes). However, we ultimately chose to broadcast to all $n$ nodes.
+Sending to $n$ nodes is more robust. It ensures that every honest 
+node, including the current leader and all potential future leaders, is aware of the 
+pending transaction immediately, reducing latency during view changes. On the other side 
+this approach increases network traffic and processing overhead, as every node must 
+now validate the transaction even if they are not the current leader.
+
+Furthermore, the client no longer assumes success after a single reply. To ensure 
+the integrity of the system's state, the client now waits for $f+1$ identical responses 
+before considering a transaction "committed" or "rejected". This prevents a single Byzantine 
+node from misleading the client with a forged status report, as at least one response in an 
+$f+1$ quorum is guaranteed to come from an honest replica.
+
+To complement the communication changes, the client now signs every transaction 
+using its RSA private key. Every request includes a signature generated over the canonical bytes 
+of the transaction, which is verified by each replica against the client's registered public key 
+before it can enter the mempool. This cryptographic binding ensures non-repudiation and prevents 
+any node (including a Byzantine leader) from tampering with fields such as the recipient, value, or 
+nonce without detection. Combined with the multi-server broadcast, this ensures that once a 
+transaction is submitted, its integrity is protected throughout the entire consensus and execution 
+pipeline.
+
+%------------------------------------------------------------------------------
 \subsection{Vote Signature Verification}
 %------------------------------------------------------------------------------
 
@@ -166,8 +200,8 @@ evolution of blockchain state is consistent across nodes.
 Each transaction includes: sender and optional recipient addresses (40-char hex,
 derived from RSA public keys via SHA-256), value in DepCoin base units,
 optional contract calldata, per-account nonce, \texttt{gasPrice} ($\ge 1$),
-\texttt{gasLimit} ($> 0$), and an RSA signature. The transaction identifier is
-$\textit{txId} = \mathrm{hex}(\mathrm{SHA\text{-}256}(\text{canonicalBytes}))$,
+\texttt{gasLimit} ($> 0$), and an RSA signature. The transaction identifier is:
+\[ \textit{txId} = \mathrm{hex}(\mathrm{SHA\text{-}256}(\text{canonicalBytes})) \]
 where canonical bytes encode all semantic fields except the signature; this
 binds the declared content and prevents field tampering without detection.
 
@@ -301,10 +335,9 @@ Block chaining (each block references the previous block hash) ensures that
 any tampering with history is detectable.
 
 \paragraph{Limitations.}
-Liveness of a specific transaction is not guaranteed if the leader never
-batches it before a view change or if fee competition starves it. Balance
+Liveness of a specific transaction is not guaranteed if fee competition starves it. Balance
 reads are local and may be stale relative to in-flight decided but not yet
-applied blocks. Contract storage beyond account balances and nonces is not
+applied blocks[cite: 87]. Contract storage beyond account balances and nonces is not
 separately snapshotted in the current persistence format.
 
 %==============================================================================
