@@ -7,20 +7,30 @@
   "_comment_addresses": "Addresses are 40-char hex derived from each client's RSA public key: hex(SHA-256(DER)[12:32]).",
   "accounts": [
     {
-      "address": "ab65ee08660fe5b869c44bbaeab3eaa4f3508c96",
+      "address": "9806446d7cdb8eb6ae6a86c93e5eb3313eec7425",
       "depCoinBalance": 1000000,
       "label": "client-0"
+    },
+    {
+      "address": "62a74912bfa591bcabcbdd2bafaccc6944466235",
+      "depCoinBalance": 1000000,
+      "label": "client-1"
     }
   ],
   "_comment_istCoin": "Initial IST Coin balances (base units: 1 IST = 100 base units, 2 decimals). Total must not exceed TOTAL_SUPPLY = 10000000000.",
   "istCoinBalances": [
     {
-      "address": "ab65ee08660fe5b869c44bbaeab3eaa4f3508c96",
-      "balance": 10000000000
+      "address": "9806446d7cdb8eb6ae6a86c93e5eb3313eec7425",
+      "balance": 5000000000
+    },
+    {
+      "address": "62a74912bfa591bcabcbdd2bafaccc6944466235",
+      "balance": 5000000000
     }
   ],
   "_comment_clientMap": "Maps clientId (from cluster-config.json) to its blockchain address.",
   "clientAddresses": {
-    "0": "ab65ee08660fe5b869c44bbaeab3eaa4f3508c96"
+    "0": "9806446d7cdb8eb6ae6a86c93e5eb3313eec7425",
+    "1": "62a74912bfa591bcabcbdd2bafaccc6944466235"
   }
 }

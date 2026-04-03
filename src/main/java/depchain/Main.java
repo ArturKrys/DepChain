@@ -12,7 +12,9 @@ import depchain.util.Log;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
+import java.security.PrivateKey;
 import java.util.Optional;
+import depchain.crypto.Crypto;
 import java.util.concurrent.CountDownLatch;
 
 /**
@@ -210,7 +212,13 @@ public class Main {
         LOG.info("Starting client {} (debug={})", clientId, debug);
         LOG.info("Using leader {} on client port {}", host + ":" + leaderAddr.getPort(), clientPort);
 
-        ClientApp.runInteractive(host, clientPort);
+        try {
+            PrivateKey priv = Crypto.readPrivateKey(new String("config/keys/clients/client-" + clientId + "/private.pem"));
+            ClientApp app = new ClientApp(host, clientPort, priv);
+            app.runInteractive();
+        } catch (Exception e) {
+            LOG.error(e.getMessage());
+        }
 
         LOG.info("Client {} stopped.", clientId);
     }
